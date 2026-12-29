@@ -1,0 +1,2691 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>CSV Lens</title>
+<style>
+  /* Colours come from Mira's injected theme variables (light / dark); the
+     fallbacks only matter when the page is opened outside Mira. */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; overflow: hidden;
+    background: var(--background, #ffffff);
+    color: var(--foreground, #1a1c1f);
+    font: 13px/1.5 var(--font-sans, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, var(--primary, #2a58c0) 55%, transparent); outline-offset: 1px; }
+  #app { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+
+  .topbar {
+    display: flex; align-items: flex-end; gap: 4px 12px; flex-wrap: wrap;
+    padding: 10px 14px 0; border-bottom: 1px solid var(--border, #e5e5e5);
+  }
+  .filebox { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; padding-bottom: 8px; }
+  .fname { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fmeta { color: var(--muted-foreground, #777); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fmeta .dirty-dot { color: var(--viz-series-2, #d9640a); font-weight: 600; }
+  .ro-pill { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 99px; font-size: 10.5px; font-weight: 500; vertical-align: 1px;
+    color: var(--muted-foreground, #777); border: 1px solid var(--border, #e5e5e5); }
+
+  .tabs { display: flex; gap: 2px; }
+  .tab {
+    appearance: none; border: 0; background: transparent; color: var(--muted-foreground, #777);
+    font-size: 13px; padding: 7px 12px 9px; cursor: pointer; border-radius: 6px 6px 0 0;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--foreground, #111); background: var(--muted, rgba(0,0,0,.04)); }
+  .tab.active { color: var(--foreground, #111); border-bottom-color: var(--primary, #2a58c0); font-weight: 600; }
+
+  .banner {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 14px; font-size: 12.5px;
+    background: color-mix(in srgb, var(--viz-series-6, #b98400) 14%, var(--background, #fff));
+    border-bottom: 1px solid var(--border, #e5e5e5);
+  }
+  .banner.info { background: var(--accent, color-mix(in srgb, #2a58c0 12%, #fff)); }
+  .banner.error { background: color-mix(in srgb, var(--destructive, #b93636) 13%, var(--background, #fff)); }
+  .banner[hidden] { display: none; }
+  .banner .grow { flex: 1 1 220px; min-width: 0; }
+  .banner .acts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .pane[hidden] { display: none; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; }
+  .toolbar .spacer { flex: 1; }
+  .info { color: var(--muted-foreground, #777); font-size: 12px; white-space: nowrap; }
+  .group { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .group[hidden] { display: none; }
+  #edit-tools { margin-left: 4px; }
+  .sep { width: 1px; height: 20px; background: var(--border, #e5e5e5); }
+
+  .btn {
+    appearance: none; font-size: 12.5px; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    height: 30px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid var(--input, #d4d4d4);
+    background: var(--card, #fafafa); color: var(--foreground, #111);
+    white-space: nowrap; transition: background .12s, border-color .12s;
+  }
+  .btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--foreground, #111) 35%, transparent); background: var(--secondary, #f2f2f2); }
+  .btn:active:not(:disabled) { transform: translateY(0.5px); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn.primary { background: var(--primary, #2a58c0); border-color: var(--primary, #2a58c0); color: var(--primary-foreground, #fff); }
+  .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, #2a58c0) 88%, var(--foreground, #000)); border-color: transparent; }
+  .btn.small { height: 26px; padding: 0 9px; font-size: 12px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted-foreground, #777); }
+  .btn.ghost:hover:not(:disabled) { color: var(--foreground, #111); background: var(--muted, rgba(0,0,0,.05)); border-color: transparent; }
+  .btn .caret { font-size: 9px; opacity: .7; margin-left: 3px; }
+
+  .search { position: relative; display: inline-flex; align-items: center; flex: 0 1 240px; min-width: 140px; }
+  .search svg { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--muted-foreground, #888); pointer-events: none; }
+  #filter {
+    font: inherit; font-size: 12.5px; height: 30px; padding: 0 10px 0 28px; width: 100%;
+    border-radius: 7px; border: 1px solid var(--input, #d4d4d4);
+    background: var(--background, #fff); color: var(--foreground, #111);
+  }
+  #filter::placeholder, .menu input::placeholder { color: var(--muted-foreground, #999); }
+  #filter:focus, select:focus, .cell-edit:focus, #modal-input:focus, .menu input[type=text]:focus {
+    outline: 2px solid color-mix(in srgb, var(--primary, #2a58c0) 45%, transparent); outline-offset: -1px; border-color: transparent;
+  }
+
+  #table-wrap { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border, #e5e5e5); outline: none; position: relative; }
+  table#grid { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12.5px; }
+  #grid th, #grid td { padding: 5px 10px; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--border, #eee); }
+  #grid td { vertical-align: top; cursor: default; }
+  #grid thead th {
+    position: sticky; top: 0; z-index: 3; cursor: pointer; user-select: none;
+    background: var(--card, #fafafa); text-align: left; font-weight: 600;
+    box-shadow: inset 0 -1px 0 var(--border, #ddd); border-bottom: 0;
+  }
+  #grid thead th.col-head:hover { color: var(--primary, #2a58c0); background: var(--secondary, #f2f2f2); }
+  #grid th.num, #grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  #grid .sort-mark { color: var(--primary, #2a58c0); font-size: 10px; margin-left: 4px; }
+  #grid tbody tr:hover td { background: color-mix(in srgb, var(--primary, #2a58c0) 5%, transparent); }
+  #grid .rn {
+    position: sticky; left: 0; z-index: 1; width: 1%; min-width: 44px; text-align: right; cursor: pointer;
+    color: var(--muted-foreground, #999); font-variant-numeric: tabular-nums; font-size: 11.5px;
+    background: var(--background, #fff); box-shadow: inset -1px 0 0 var(--border, #eee); padding-left: 12px;
+  }
+  #grid thead .rn { z-index: 4; background: var(--card, #fafafa); cursor: default; box-shadow: inset -1px -1px 0 var(--border, #ddd); }
+  #grid tbody tr:hover td.rn { background: color-mix(in srgb, var(--primary, #2a58c0) 5%, var(--background, #fff)); }
+  #grid td.sel { box-shadow: inset 0 0 0 2px var(--primary, #2a58c0); background: color-mix(in srgb, var(--primary, #2a58c0) 9%, transparent) !important; }
+  #grid tr.row-sel td { background: color-mix(in srgb, var(--primary, #2a58c0) 9%, transparent) !important; }
+  #grid tr.row-sel td.rn { color: var(--primary, #2a58c0); font-weight: 600; }
+  #grid td.edited { box-shadow: inset 3px 0 0 var(--viz-series-2, #d9640a); }
+  #grid td.sel.edited { box-shadow: inset 0 0 0 2px var(--primary, #2a58c0); }
+  #grid td.blank { color: var(--muted-foreground, #aaa); }
+  #grid td.editing { padding: 2px 4px; overflow: visible; max-width: none; }
+  #grid th.delcol, #grid td.delcol { width: 30px; min-width: 30px; padding: 2px 4px; text-align: center; overflow: visible; }
+  .row-del {
+    appearance: none; border: 0; background: transparent; color: var(--muted-foreground, #999);
+    font-size: 15px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 5px; opacity: 0;
+  }
+  #grid tr:hover .row-del, .row-del:focus-visible, #grid tr.row-sel .row-del { opacity: 1; }
+  .row-del:hover { color: var(--destructive, #e5484d); background: color-mix(in srgb, var(--destructive, #e5484d) 12%, transparent); }
+  .cell-edit {
+    display: block; font: inherit; width: 100%; min-width: 120px; padding: 2px 5px; margin: 0; resize: none; overflow: hidden;
+    border: 1px solid var(--primary, #2a58c0); border-radius: 4px; line-height: 1.45;
+    background: var(--background, #fff); color: var(--foreground, #111);
+  }
+  .grid-empty { padding: 36px 16px; text-align: center; color: var(--muted-foreground, #777); }
+  .grid-empty .btn { margin-top: 10px; }
+  .more-wrap { padding: 10px 14px 16px; text-align: center; }
+  .more-wrap[hidden] { display: none; }
+
+  .statusbar {
+    display: flex; gap: 12px; align-items: center; padding: 4px 14px; min-height: 26px;
+    border-top: 1px solid var(--border, #e5e5e5); color: var(--muted-foreground, #777); font-size: 11.5px;
+  }
+  .statusbar .sb-cell { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .statusbar .sb-cell b { color: var(--foreground, #111); font-weight: 600; }
+  .statusbar .sb-hint { white-space: nowrap; }
+  kbd { font: 10.5px var(--font-mono, ui-monospace, monospace); padding: 0 4px; border-radius: 4px; border: 1px solid var(--border, #ddd); background: var(--card, #fafafa); }
+
+  .ctl { display: inline-flex; align-items: center; gap: 6px; }
+  .ctl-label { color: var(--muted-foreground, #777); font-size: 12px; }
+  select {
+    font: inherit; font-size: 12.5px; height: 30px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--input, #d4d4d4);
+    background: var(--background, #fff); color: var(--foreground, #111);
+    max-width: 190px;
+  }
+  #chart-wrap { flex: 1; min-height: 0; overflow: auto; padding: 6px 14px 24px; }
+  #chart-svg { display: block; max-width: 100%; overflow: visible; }
+  #chart-svg text { font-family: var(--font-sans, system-ui, sans-serif); }
+  #chart-svg .label { font-size: 12px; fill: var(--foreground, #111); }
+  #chart-svg .value { font-size: 11px; fill: var(--muted-foreground, #777); }
+  #chart-svg .tick { font-size: 10.5px; fill: var(--muted-foreground, #777); }
+  #chart-svg .grid { stroke: var(--border, #e2e2e2); stroke-width: 1; stroke-dasharray: 3 3; }
+  #chart-svg .axis { stroke: color-mix(in srgb, var(--foreground, #111) 30%, transparent); stroke-width: 1; }
+  #chart-svg .big { font-size: 20px; font-weight: 600; fill: var(--foreground, #111); }
+  #chart-svg .cap { font-size: 11px; fill: var(--muted-foreground, #777); }
+  #chart-svg .ring { fill: none; stroke: var(--muted, #eee); }
+  #chart-svg .mark { transition: opacity .12s; }
+  #chart-svg .mark:hover { opacity: .78; }
+  #chart-svg .area { opacity: .14; }
+  #chart-svg .dot { stroke: var(--background, #fff); stroke-width: 1.5; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 4px 0; max-width: 900px; margin: 0 auto; justify-content: center; }
+  .lg-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+  .lg-sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .lg-name { color: var(--foreground, #111); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-val { color: var(--muted-foreground, #777); font-variant-numeric: tabular-nums; }
+
+  #stats-wrap { flex: 1; min-height: 0; overflow: auto; padding: 0 14px 20px; }
+  .stats-note { color: var(--muted-foreground, #777); font-size: 12px; padding: 8px 0 4px; }
+  table.stats-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; }
+  .stats-table th, .stats-table td { padding: 6px 10px; border-bottom: 1px solid var(--border, #eee); text-align: left; white-space: nowrap; }
+  .stats-table th { color: var(--muted-foreground, #777); font-weight: 500; font-size: 11.5px; position: sticky; top: 0; background: var(--background, #fff); z-index: 1; }
+  .stats-table th.num { text-align: right; }
+  .stats-table tbody tr:hover td { background: color-mix(in srgb, var(--primary, #2a58c0) 5%, transparent); }
+  .stats-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .stats-table td.name { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .stats-table td.top { white-space: normal; color: var(--muted-foreground, #666); min-width: 160px; }
+  .fill-bar { display: inline-block; width: 42px; height: 5px; border-radius: 3px; background: var(--muted, #eee); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .fill-bar i { display: block; height: 100%; background: var(--viz-series-3, #0f8a44); }
+  .type-pill { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; background: var(--card, #f3f3f3); border: 1px solid var(--border, #e5e5e5); }
+  .type-pill.numeric { color: var(--viz-series-1, #2f7cd6); border-color: color-mix(in srgb, var(--viz-series-1, #2f7cd6) 40%, transparent); }
+
+  .menu {
+    position: fixed; z-index: 40; min-width: 180px; max-width: min(340px, 92vw); max-height: min(420px, 80vh); overflow: auto;
+    background: var(--popover, #fff); color: var(--popover-foreground, #111);
+    border: 1px solid var(--border, #ddd); border-radius: 10px; padding: 5px;
+    box-shadow: 0 10px 32px rgba(0,0,0,.22);
+  }
+  .menu[hidden] { display: none; }
+  .mi {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    appearance: none; border: 0; background: transparent; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 12.5px;
+  }
+  .mi:hover:not(:disabled), .mi:focus-visible { background: var(--accent, #eef2fb); outline: none; }
+  .mi:disabled { opacity: .45; cursor: default; }
+  .mi .mi-key { margin-left: auto; color: var(--muted-foreground, #999); font-size: 11px; padding-left: 14px; }
+  .mi.danger { color: var(--destructive, #b93636); }
+  .m-sep { height: 1px; margin: 4px 6px; background: var(--border, #eee); }
+  .m-head { padding: 6px 10px 4px; color: var(--muted-foreground, #888); font-size: 11px; }
+  .col-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; }
+  .col-row:hover { background: var(--muted, rgba(0,0,0,.04)); }
+  .col-row label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; padding: 3px 2px; }
+  .col-row label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .col-row input[type=text] { flex: 1; min-width: 0; font: inherit; font-size: 12.5px; padding: 4px 7px; border-radius: 6px;
+    border: 1px solid var(--input, #ddd); background: var(--background, #fff); color: var(--foreground, #111); }
+  .col-row input[type=checkbox] { accent-color: var(--primary, #2a58c0); margin: 0; }
+  .icon-btn { appearance: none; border: 0; background: transparent; color: var(--muted-foreground, #999); cursor: pointer; border-radius: 5px; padding: 3px 6px; font-size: 13px; line-height: 1; }
+  .icon-btn:hover { color: var(--destructive, #b93636); background: color-mix(in srgb, var(--destructive, #b93636) 12%, transparent); }
+  .m-foot { display: flex; gap: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--border, #eee); margin-top: 4px; flex-wrap: wrap; }
+
+  .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.38); padding: 16px; }
+  .modal[hidden] { display: none; }
+  .modal-card { width: min(420px, 100%); background: var(--popover, #fff); color: var(--popover-foreground, #111); border: 1px solid var(--border, #ddd); border-radius: 12px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,0.28); }
+  .modal-title { font-weight: 600; margin-bottom: 4px; }
+  .modal-sub { color: var(--muted-foreground, #777); font-size: 12px; margin-bottom: 10px; }
+  .modal-sub:empty { display: none; }
+  #modal-input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--input, #d4d4d4); background: var(--background, #fff); color: var(--foreground, #111); margin-top: 6px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted-foreground, #777); padding: 40px 16px; text-align: center; }
+  .empty[hidden] { display: none; }
+  .empty .glyph { width: 46px; height: 46px; color: var(--muted-foreground, #aaa); opacity: .7; }
+  .empty .big-msg { color: var(--foreground, #111); font-size: 14px; font-weight: 600; }
+  .empty .btn { margin-top: 6px; }
+  .progress { width: 180px; height: 4px; border-radius: 3px; background: var(--muted, #eee); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--primary, #2a58c0); transition: width .15s; }
+  body.is-empty main, body.is-loading main { display: none; }
+
+  @media (max-width: 560px) {
+    .topbar { padding: 8px 10px 0; }
+    .toolbar { padding: 8px 10px; gap: 6px; }
+    .search { flex: 1 1 100%; }
+    .toolbar .spacer { display: none; }
+    .sep { display: none; }
+    #chart-wrap, #stats-wrap { padding-left: 10px; padding-right: 10px; }
+    .statusbar .sb-hint { display: none; }
+    .tab { padding: 6px 10px 8px; }
+    select { max-width: 140px; }
+  }
+</style>
+</head>
+<body class="is-loading">
+<div id="app">
+  <header class="topbar">
+    <div class="filebox">
+      <span class="fname" id="fname"></span>
+      <span class="fmeta" id="fmeta"></span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab" id="tab-btn-table" data-tab="table" role="tab"></button>
+      <button class="tab" id="tab-btn-chart" data-tab="chart" role="tab"></button>
+      <button class="tab" id="tab-btn-stats" data-tab="stats" role="tab"></button>
+    </nav>
+  </header>
+
+  <div id="banner" class="banner" hidden role="status">
+    <span class="grow" id="banner-text"></span>
+    <span class="acts" id="banner-acts"></span>
+  </div>
+
+  <main>
+    <section id="pane-table" class="pane">
+      <div class="toolbar">
+        <span class="search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14" stroke-linecap="round"/></svg>
+          <input id="filter" type="search" autocomplete="off" spellcheck="false">
+        </span>
+        <span id="table-info" class="info"></span>
+        <span class="spacer"></span>
+        <span class="group">
+          <button id="btn-cols" class="btn"></button>
+          <button id="btn-more-menu" class="btn"></button>
+          <button id="btn-md" class="btn"></button>
+        </span>
+        <span id="edit-tools" class="group" hidden>
+          <button id="btn-undo" class="btn ghost small"></button>
+          <button id="btn-addrow" class="btn"></button>
+          <button id="btn-saveas" class="btn"></button>
+          <button id="btn-save" class="btn primary"></button>
+        </span>
+      </div>
+      <div id="table-wrap" tabindex="0">
+        <table id="grid">
+          <thead id="thead"></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+        <div id="grid-empty" class="grid-empty" hidden></div>
+        <div id="more-wrap" class="more-wrap" hidden><button id="btn-more" class="btn small"></button></div>
+      </div>
+      <div class="statusbar">
+        <span class="sb-cell" id="sb-cell"></span>
+        <span class="sb-hint" id="sb-hint"></span>
+      </div>
+    </section>
+
+    <section id="pane-chart" class="pane" hidden>
+      <div class="toolbar">
+        <label class="ctl"><span class="ctl-label" id="lbl-type"></span>
+          <select id="chart-type">
+            <option value="bar"></option>
+            <option value="line"></option>
+            <option value="donut"></option>
+          </select>
+        </label>
+        <label class="ctl"><span class="ctl-label" id="lbl-x"></span><select id="chart-x"></select></label>
+        <label class="ctl" id="ctl-agg"><span class="ctl-label" id="lbl-agg"></span>
+          <select id="chart-agg">
+            <option value="count"></option>
+            <option value="sum"></option>
+            <option value="avg"></option>
+            <option value="max"></option>
+            <option value="min"></option>
+          </select>
+        </label>
+        <label class="ctl" id="ctl-y"><span class="ctl-label" id="lbl-y"></span><select id="chart-y"></select></label>
+        <label class="ctl" id="ctl-top"><span class="ctl-label" id="lbl-top"></span>
+          <select id="chart-top">
+            <option value="6">6</option>
+            <option value="12">12</option>
+            <option value="20">20</option>
+            <option value="40">40</option>
+          </select>
+        </label>
+        <span class="spacer"></span>
+        <span id="chart-note" class="info"></span>
+      </div>
+      <div id="chart-wrap">
+        <svg id="chart-svg" xmlns="http://www.w3.org/2000/svg" role="img"></svg>
+        <div id="chart-legend" class="legend"></div>
+      </div>
+    </section>
+
+    <section id="pane-stats" class="pane" hidden>
+      <div id="stats-wrap"></div>
+    </section>
+  </main>
+
+  <div id="empty-state" class="empty" hidden>
+    <svg class="glyph" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="7" y="9" width="34" height="30" rx="4"/><path d="M7 18h34M7 27h34M19 18v21M30 18v21"/></svg>
+    <div class="big-msg" id="empty-msg"></div>
+    <div id="empty-sub"></div>
+    <div class="progress" id="empty-progress" hidden><i id="empty-progress-bar"></i></div>
+    <button id="btn-newtable" class="btn primary" hidden></button>
+  </div>
+
+  <div id="menu" class="menu" hidden role="menu"></div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-title" id="modal-title"></div>
+      <div class="modal-sub" id="modal-sub"></div>
+      <input id="modal-input" type="text" autocomplete="off" spellcheck="false">
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn"></button>
+        <button id="modal-ok" class="btn primary"></button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+
+/* ==========================================================================
+ * Core: pure data logic (no DOM, no space SDK), testable on its own.
+ * ========================================================================== */
+const CORE = (function () {
+  const NUM_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
+  const DELIMS = [',', ';', '\t', '|'];
+
+  function isBlankRow(row) {
+    for (let i = 0; i < row.length; i++) if (row[i] !== '') return false;
+    return true;
+  }
+
+  // RFC 4180 parse, lenient: quoted fields, "" escapes, newlines inside quotes,
+  // CRLF / LF / CR line ends; text after a closing quote is kept literally.
+  // maxRows stops early (used by the delimiter sniffer).
+  function parseCSV(text, delim, maxRows) {
+    const rows = [];
+    const n = text.length;
+    const D = delim.charCodeAt(0);
+    const limit = maxRows || Infinity;
+    let row = [];
+    let i = 0;
+    while (i < n) {
+      let field;
+      if (text.charCodeAt(i) === 34) { // opening quote
+        let start = i + 1, out = '';
+        for (;;) {
+          const q = text.indexOf('"', start);
+          if (q < 0) { out += text.slice(start); i = n; break; }
+          if (text.charCodeAt(q + 1) === 34) { out += text.slice(start, q + 1); start = q + 2; continue; }
+          out += text.slice(start, q); i = q + 1; break;
+        }
+        let k = i;
+        while (k < n) {
+          const c = text.charCodeAt(k);
+          if (c === D || c === 10 || c === 13) break;
+          k++;
+        }
+        if (k > i) out += text.slice(i, k);
+        i = k;
+        field = out;
+      } else {
+        let k = i;
+        while (k < n) {
+          const c = text.charCodeAt(k);
+          if (c === D || c === 10 || c === 13) break;
+          k++;
+        }
+        field = text.slice(i, k);
+        i = k;
+      }
+      row.push(field);
+      if (i >= n) { rows.push(row); row = null; break; }
+      const c = text.charCodeAt(i);
+      if (c === D) {
+        i++;
+        if (i >= n) { row.push(''); rows.push(row); row = null; break; }
+        continue;
+      }
+      i += (c === 13 && text.charCodeAt(i + 1) === 10) ? 2 : 1;
+      rows.push(row);
+      row = [];
+      if (rows.length >= limit) return rows;
+    }
+    if (row && row.length) rows.push(row);
+    while (rows.length && isBlankRow(rows[rows.length - 1])) rows.pop();
+    return rows;
+  }
+
+  // Pick the delimiter that splits the first lines into the most consistent
+  // number of fields (more than one). .tsv always means tab.
+  function detectDelimiter(text, name) {
+    if (/\.tsv$/i.test(name || '')) return '\t';
+    let sample = text.slice(0, 65536);
+    if (text.length > sample.length) { // drop the partial last line
+      const cut = Math.max(sample.lastIndexOf('\n'), sample.lastIndexOf('\r'));
+      if (cut > 0) sample = sample.slice(0, cut);
+    }
+    let best = ',', bestScore = 0;
+    for (const d of DELIMS) {
+      if (sample.indexOf(d) < 0) continue;
+      const rows = parseCSV(sample, d, 60).filter(function (r) { return !(r.length === 1 && r[0] === ''); });
+      if (!rows.length) continue;
+      const freq = new Map();
+      for (const r of rows) freq.set(r.length, (freq.get(r.length) || 0) + 1);
+      let mode = 1, modeN = 0;
+      for (const e of freq) if (e[1] > modeN || (e[1] === modeN && e[0] > mode)) { mode = e[0]; modeN = e[1]; }
+      if (mode < 2) continue;
+      const score = (modeN / rows.length) * 1000 + Math.min(mode, 60);
+      if (score > bestScore + 1e-9) { bestScore = score; best = d; }
+    }
+    return best;
+  }
+
+  function detectEol(text) {
+    const lf = text.indexOf('\n');
+    if (lf >= 0) return lf > 0 && text.charCodeAt(lf - 1) === 13 ? '\r\n' : '\n';
+    return text.indexOf('\r') >= 0 ? '\r' : '\n';
+  }
+
+  // First row becomes the header; short rows are padded, columns past the
+  // header get a generated name. Truly empty lines are skipped unless the
+  // table has a single column (there an empty line is an empty value).
+  function buildTable(rawRows, fallbackName) {
+    if (!rawRows.length) return { header: [], rows: [] };
+    let cols = 1;
+    for (const r of rawRows) if (r.length > cols) cols = r.length;
+    const header = rawRows[0].slice();
+    while (header.length < cols) header.push(fallbackName(header.length));
+    const rows = [];
+    for (let i = 1; i < rawRows.length; i++) {
+      const r = rawRows[i];
+      if (cols > 1 && r.length === 1 && r[0] === '') continue;
+      if (r.length < cols) { const p = r.slice(); while (p.length < cols) p.push(''); rows.push(p); }
+      else rows.push(r);
+    }
+    return { header: header, rows: rows };
+  }
+
+  function parseNumber(raw) {
+    let s = String(raw).trim();
+    if (!s) return NaN;
+    if (s.length > 1 && s.charCodeAt(s.length - 1) === 37) s = s.slice(0, -1).trim(); // 12.5%
+    if (/^[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+    if (!NUM_RE.test(s)) return NaN;
+    const v = Number(s);
+    return Number.isFinite(v) ? v : NaN;
+  }
+
+  function isNumericColumn(rows, col) {
+    let nonEmpty = 0, numeric = 0;
+    const lim = Math.min(rows.length, 400);
+    for (let i = 0; i < lim; i++) {
+      const v = rows[i][col];
+      const s = v === undefined ? '' : String(v).trim();
+      if (s !== '') { nonEmpty++; if (!Number.isNaN(parseNumber(s))) numeric++; }
+    }
+    return nonEmpty > 0 && numeric / nonEmpty >= 0.9;
+  }
+
+  function columnStats(header, rows, numericFlags) {
+    return header.map(function (name, col) {
+      const counts = new Map();
+      const nums = [];
+      let nonEmpty = 0;
+      const numeric = numericFlags ? !!numericFlags[col] : isNumericColumn(rows, col);
+      for (let i = 0; i < rows.length; i++) {
+        const v = rows[i][col];
+        const s = v === undefined ? '' : String(v).trim();
+        if (s === '') continue;
+        nonEmpty++;
+        counts.set(s, (counts.get(s) || 0) + 1);
+        if (numeric) {
+          const x = parseNumber(s);
+          if (!Number.isNaN(x)) nums.push(x);
+        }
+      }
+      let min = null, max = null, sum = null, avg = null, median = null;
+      if (numeric && nums.length) {
+        const sorted = Float64Array.from(nums).sort();
+        min = sorted[0]; max = sorted[sorted.length - 1];
+        sum = 0;
+        for (let k = 0; k < sorted.length; k++) sum += sorted[k];
+        avg = sum / sorted.length;
+        const mid = Math.floor(sorted.length / 2);
+        median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      }
+      const top = [];
+      for (const e of counts) {
+        if (top.length < 3) { top.push(e); top.sort(cmpTop); }
+        else if (cmpTop(e, top[2]) < 0) { top[2] = e; top.sort(cmpTop); }
+      }
+      return {
+        name: name, col: col, numeric: numeric,
+        nonEmpty: nonEmpty, empty: rows.length - nonEmpty, unique: counts.size,
+        min: min, max: max, sum: sum, avg: avg, median: median,
+        top: top.map(function (e) { return { value: e[0], count: e[1] }; })
+      };
+    });
+  }
+  function cmpTop(a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); }
+
+  // Group rows by the x column and aggregate the y column.
+  // agg: count | sum | avg | max | min
+  function aggregate(rows, cfg) {
+    const groups = new Map();
+    for (const r of rows) {
+      const key = String(r[cfg.x] === undefined ? '' : r[cfg.x]).trim();
+      let g = groups.get(key);
+      if (!g) { g = { key: key, count: 0, n: 0, sum: 0, min: Infinity, max: -Infinity }; groups.set(key, g); }
+      g.count++;
+      if (cfg.agg !== 'count' && cfg.y >= 0) {
+        const v = parseNumber(r[cfg.y] === undefined ? '' : r[cfg.y]);
+        if (!Number.isNaN(v)) { g.n++; g.sum += v; if (v < g.min) g.min = v; if (v > g.max) g.max = v; }
+      }
+    }
+    const out = [];
+    for (const g of groups.values()) {
+      let value;
+      if (cfg.agg === 'count') value = g.count;
+      else if (!g.n) value = 0;
+      else if (cfg.agg === 'avg') value = g.sum / g.n;
+      else if (cfg.agg === 'max') value = g.max;
+      else if (cfg.agg === 'min') value = g.min;
+      else value = g.sum;
+      out.push({ key: g.key, value: value, count: g.count });
+    }
+    return out;
+  }
+
+  function csvCell(v, delim, single) {
+    const s = v === undefined || v === null ? '' : String(v);
+    if (s === '') return single ? '""' : '';
+    if (s.indexOf('"') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0 ||
+        s.indexOf(delim) >= 0 || /^\s|\s$/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  // header + rows -> text (no BOM; the caller encodes). cols limits/orders the
+  // columns written (default: all).
+  function serializeCSV(header, rows, delim, eol, opts) {
+    opts = opts || {};
+    if (!header.length) return '';
+    const cols = opts.cols || header.map(function (_, i) { return i; });
+    const single = cols.length === 1;
+    const out = new Array(rows.length + 1);
+    out[0] = cols.map(function (c) { return csvCell(header[c], delim, single); }).join(delim);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      let line = '';
+      for (let k = 0; k < cols.length; k++) {
+        if (k) line += delim;
+        line += csvCell(r[cols[k]], delim, single);
+      }
+      out[i + 1] = line;
+    }
+    return out.join(eol) + (opts.trailingEol === false ? '' : eol);
+  }
+
+  function markdownTable(header, rows, cols, maxRows) {
+    function esc(s) {
+      return String(s === undefined || s === null ? '' : s)
+        .replace(/\\/g, '\\\\')
+        .replace(/\|/g, '\\|')
+        .replace(/\r\n|\r|\n/g, '<br>');
+    }
+    cols = cols || header.map(function (_, i) { return i; });
+    const lim = Math.min(rows.length, maxRows || 200);
+    const lines = [];
+    lines.push('| ' + cols.map(function (c) { return esc(header[c]); }).join(' | ') + ' |');
+    lines.push('| ' + cols.map(function () { return '---'; }).join(' | ') + ' |');
+    for (let i = 0; i < lim; i++) {
+      const r = rows[i];
+      lines.push('| ' + cols.map(function (c) { return esc(r[c]); }).join(' | ') + ' |');
+    }
+    return lines.join('\n');
+  }
+
+  function bytesToBase64(u8) {
+    let s = '';
+    const CH = 0x8000;
+    for (let i = 0; i < u8.length; i += CH) {
+      s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    }
+    return btoa(s);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // Bytes -> { text, encoding, bom }. Handles UTF-8 (with/without BOM),
+  // UTF-16 LE/BE with BOM, and GB18030/GBK (what Excel writes on Chinese
+  // Windows) when the bytes are not valid UTF-8. `truncated` cuts the text at
+  // the last full line.
+  function decodeBytes(u8, truncated) {
+    let enc = 'utf-8', bom = false, start = 0;
+    if (u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) { bom = true; start = 3; }
+    else if (u8[0] === 0xFF && u8[1] === 0xFE) { enc = 'utf-16le'; bom = true; start = 2; }
+    else if (u8[0] === 0xFE && u8[1] === 0xFF) { enc = 'utf-16be'; bom = true; start = 2; }
+    let body = u8.subarray(start);
+    if (truncated) {
+      let cut = -1;
+      if (enc === 'utf-16le') { for (let i = body.length - 2; i >= 0; i -= 1) if (body[i] === 0x0A && body[i + 1] === 0 && i % 2 === 0) { cut = i + 2; break; } }
+      else if (enc === 'utf-16be') { for (let i = body.length - 2; i >= 0; i -= 1) if (body[i] === 0 && body[i + 1] === 0x0A && i % 2 === 0) { cut = i + 2; break; } }
+      else cut = body.lastIndexOf(0x0A) + 1;
+      if (cut > 0) body = body.subarray(0, cut);
+    }
+    let text;
+    if (enc === 'utf-8' && !bom) {
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(body); }
+      catch (e) {
+        try { text = new TextDecoder('gb18030').decode(body); enc = 'gb18030'; }
+        catch (e2) { text = new TextDecoder('utf-8').decode(body); }
+      }
+    } else {
+      text = new TextDecoder(enc).decode(body);
+    }
+    return { text: text, encoding: enc, bom: bom };
+  }
+
+  let gbMap = null;
+  function buildGbMap() {
+    const m = new Map();
+    const dec = new TextDecoder('gb18030');
+    const trails = [];
+    for (let t = 0x40; t <= 0xFE; t++) if (t !== 0x7F) trails.push(t);
+    for (let lead = 0x81; lead <= 0xFE; lead++) {
+      const buf = new Uint8Array(trails.length * 2);
+      trails.forEach(function (t, k) { buf[k * 2] = lead; buf[k * 2 + 1] = t; });
+      const chars = Array.from(dec.decode(buf));
+      if (chars.length === trails.length) {
+        chars.forEach(function (ch, k) { if (ch !== '\uFFFD' && !m.has(ch)) m.set(ch, (lead << 8) | trails[k]); });
+      } else {
+        for (const t of trails) {
+          const ch = dec.decode(new Uint8Array([lead, t]));
+          if (ch.length === 1 && ch !== '\uFFFD' && !m.has(ch)) m.set(ch, (lead << 8) | t);
+        }
+      }
+    }
+    return m;
+  }
+  // Returns null when a character has no two-byte GBK form.
+  function encodeGb(str) {
+    if (!gbMap) gbMap = buildGbMap();
+    const out = new Uint8Array(str.length * 2);
+    let p = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      if (c < 0x80) { out[p++] = c; continue; }
+      const code = gbMap.get(str[i]);
+      if (code === undefined) return null;
+      out[p++] = code >> 8; out[p++] = code & 0xFF;
+    }
+    return out.subarray(0, p);
+  }
+
+  // text (no BOM) -> bytes in the given encoding. Returns null if the text
+  // cannot be written in that encoding (GBK only).
+  function encodeText(text, encoding, bom) {
+    if (encoding === 'utf-16le' || encoding === 'utf-16be') {
+      const le = encoding === 'utf-16le';
+      const n = text.length + (bom ? 1 : 0);
+      const out = new Uint8Array(n * 2);
+      let p = 0;
+      const put = function (c) { if (le) { out[p++] = c & 0xFF; out[p++] = c >> 8; } else { out[p++] = c >> 8; out[p++] = c & 0xFF; } };
+      if (bom) put(0xFEFF);
+      for (let i = 0; i < text.length; i++) put(text.charCodeAt(i));
+      return out;
+    }
+    if (encoding === 'gb18030') return encodeGb(text);
+    return new TextEncoder().encode((bom ? '\uFEFF' : '') + text);
+  }
+
+  // A=0 … Z=25, AA=26 … (spreadsheet column letters)
+  function colLetter(i) {
+    let s = '';
+    i += 1;
+    while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+    return s;
+  }
+
+  // One row as tab-separated text that spreadsheets paste back cell by cell.
+  function tsvLine(values) {
+    return values.map(function (v) {
+      const s = v === undefined || v === null ? '' : String(v);
+      return /[\t\n\r]/.test(s) || s.charCodeAt(0) === 34 ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join('\t');
+  }
+
+  return {
+    parseCSV: parseCSV, detectDelimiter: detectDelimiter, detectEol: detectEol, buildTable: buildTable,
+    parseNumber: parseNumber, isNumericColumn: isNumericColumn, columnStats: columnStats, aggregate: aggregate,
+    csvCell: csvCell, serializeCSV: serializeCSV, markdownTable: markdownTable,
+    bytesToBase64: bytesToBase64, base64ToBytes: base64ToBytes,
+    decodeBytes: decodeBytes, encodeText: encodeText, colLetter: colLetter, tsvLine: tsvLine
+  };
+})();
+
+/* ==========================================================================
+ * Page state and helpers
+ * ========================================================================== */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const EXTRA_COLORS = ['#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1', '#14b8a6'];
+const PAGE = 200;               // rows rendered per page
+const TEXT_MAX = 4 * 1024 * 1024; // artifact.text() limit
+const LOAD_LIMIT = 16 * 1024 * 1024;
+const READ_CHUNK = 512 * 1024;
+const MD_CAP = 200;
+
+const state = {
+  zh: true,
+  meta: null,
+  mode: 'view',            // 'view' | 'edit' (what this page may do)
+  roReason: '',            // why an edit viewer is read-only
+  hash: '', size: 0, truncated: false,
+  encoding: 'utf-8', hadBOM: false, eol: '\n', trailingEol: true, delim: ',',
+  header: [], rows: [], numeric: [],
+  stats: null, statsKey: '',
+  hidden: new Set(), vcols: [],
+  search: [],              // lower-cased row text cache (visible columns)
+  undo: [], redo: [], savedDepth: 0, dirty: false, saving: false,
+  edited: new Set(),       // "ri:c" cells changed since the last save
+  tab: 'table',
+  sortCol: -1, sortDir: 1,
+  filter: '', shown: PAGE, viewIdx: [], posOf: null,
+  sel: null,               // { ri, c } ; c === -1 selects the whole row
+  editing: null,
+  chart: { type: 'bar', x: 0, y: -1, agg: 'count', top: 12 },
+  loading: false, reading: false, reloadQueued: false
+};
+
+function $(id) { return document.getElementById(id); }
+function T(zhText, enText) { return state.zh ? zhText : enText; }
+function colLabel(i) { return T('列' + (i + 1), 'Column ' + (i + 1)); }
+function headName(c) { const h = state.header[c]; return h === '' || h === undefined ? colLabel(c) : h; }
+function canEdit() { return state.mode === 'edit' && !state.roReason; }
+function cellStr(v) { return v === undefined || v === null ? '' : String(v); }
+
+function toast(text) {
+  try { const p = space.ui.toast(String(text)); if (p && p.catch) p.catch(function () {}); } catch (e) { /* older Mira */ }
+}
+
+function seriesColor(i) {
+  return i < 6 ? 'var(--viz-series-' + (i + 1) + ', ' + ['#2f7cd6', '#d9640a', '#0f8a44', '#7c4dd6', '#d22d2a', '#b98400'][i] + ')'
+               : EXTRA_COLORS[(i - 6) % EXTRA_COLORS.length];
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  const a = Math.abs(v);
+  if (a !== 0 && a < 0.001) return v.toExponential(2);
+  const digits = a >= 100 ? 1 : 3;
+  return Number(v.toFixed(digits)).toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+function fmtTick(v) {
+  const a = Math.abs(v);
+  const trim = function (s) { return s.replace(/\.0+$/, ''); };
+  if (a >= 1e9) return trim((v / 1e9).toFixed(1)) + 'B';
+  if (a >= 1e6) return trim((v / 1e6).toFixed(1)) + 'M';
+  if (a >= 1e4) return trim((v / 1e3).toFixed(1)) + 'k';
+  return String(Number(v.toFixed(2)));
+}
+
+function fmtSize(b) {
+  if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+  if (b >= 1024) return Math.round(b / 1024) + ' KB';
+  return b + ' B';
+}
+
+function delimLabel(d) {
+  if (d === '\t') return T('制表符', 'Tab');
+  if (d === ';') return T('分号', 'semicolon');
+  if (d === '|') return T('竖线', 'pipe');
+  return T('逗号', 'comma');
+}
+
+function encLabel(e) {
+  if (e === 'gb18030') return 'GBK';
+  if (e === 'utf-16le') return 'UTF-16 LE';
+  if (e === 'utf-16be') return 'UTF-16 BE';
+  return 'UTF-8';
+}
+
+function textWidth(str, size) {
+  let w = 0;
+  for (const ch of String(str)) w += ch.codePointAt(0) > 0x2E7F ? size : size * 0.58;
+  return w;
+}
+
+function fitText(str, maxW, size) {
+  str = String(str);
+  if (textWidth(str, size) <= maxW) return str;
+  let w = 0, out = '';
+  for (const ch of str) {
+    const cw = ch.codePointAt(0) > 0x2E7F ? size : size * 0.58;
+    if (w + cw > maxW - size) break;
+    out += ch; w += cw;
+  }
+  return out + '…';
+}
+
+function niceTicks(lo, hi, count) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const span = hi - lo;
+  const step0 = span / Math.max(1, count);
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const norm = step0 / mag;
+  const mult = norm >= 7.5 ? 10 : norm >= 3.5 ? 5 : norm >= 1.5 ? 2 : 1;
+  const step = mult * mag;
+  const start = Math.ceil(lo / step - 1e-9) * step;
+  const out = [];
+  for (let v = start; v <= hi + step * 1e-9; v += step) out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
+function svgEl(name, attrs, text) {
+  const el = document.createElementNS(SVG_NS, name);
+  if (attrs) for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) el.setAttribute(k, attrs[k]);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+function svgTitle(el, text) { el.appendChild(svgEl('title', null, text)); return el; }
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch (e) { /* the sandbox may refuse; try the old way */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+  document.body.appendChild(ta);
+  const prev = document.activeElement;
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove();
+  if (prev && prev.focus) try { prev.focus({ preventScroll: true }); } catch (e) {}
+  return ok;
+}
+
+/* ==========================================================================
+ * Data loading
+ * ========================================================================== */
+function setLoading(on, pct) {
+  state.loading = on;
+  document.body.classList.toggle('is-loading', on);
+  if (on) {
+    $('empty-state').hidden = false;
+    $('empty-msg').textContent = T('正在载入…', 'Loading…');
+    $('empty-sub').textContent = pct === undefined ? '' : Math.round(pct * 100) + '%';
+    $('empty-progress').hidden = pct === undefined;
+    $('empty-progress-bar').style.width = Math.round((pct || 0) * 100) + '%';
+    $('btn-newtable').hidden = true;
+  } else {
+    $('empty-progress').hidden = true;
+  }
+}
+
+// Read `total` bytes with about four reads in flight; a read may return fewer
+// bytes than asked for, so each range keeps reading until it is full.
+async function readBytes(total, onProgress) {
+  const all = new Uint8Array(total);
+  let next = 0, done = 0;
+  async function worker() {
+    while (next < total) {
+      const start = next;
+      const end = Math.min(total, start + READ_CHUNK);
+      next = end;
+      let off = start;
+      while (off < end) {
+        const r = await space.artifact.read(off, end - off);
+        const b = r && r.base64 ? CORE.base64ToBytes(r.base64) : new Uint8Array(0);
+        if (!b.length) throw Object.assign(new Error(T('读取文件时提前结束', 'The file ended early while reading')), { code: 'short_read' });
+        all.set(b.subarray(0, end - off), off);
+        off += b.length;
+        done += Math.min(b.length, end - off + b.length);
+        if (onProgress) onProgress(Math.min(1, done / total));
+      }
+    }
+  }
+  const workers = [];
+  for (let k = 0; k < Math.min(4, Math.ceil(total / READ_CHUNK) || 1); k++) workers.push(worker());
+  await Promise.all(workers);
+  return all;
+}
+
+async function readFile() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const info = await space.artifact.info();
+    const size = info.size || 0;
+    if (size <= TEXT_MAX) {
+      let r = null;
+      try { r = await space.artifact.text(); }
+      catch (e) { if (e && e.code && e.code !== 'too_large' && e.code !== 'invalid') throw e; }
+      // U+FFFD means the bytes were not UTF-8 (e.g. GBK): decode them ourselves.
+      if (r && typeof r.text === 'string' && r.text.indexOf('\uFFFD') < 0) {
+        let text = r.text, bom = false;
+        if (text.charCodeAt(0) === 0xFEFF) { bom = true; text = text.slice(1); }
+        return { text: text, hash: r.hash || info.hash || '', size: size, truncated: false, encoding: 'utf-8', bom: bom };
+      }
+    }
+    const truncated = size > LOAD_LIMIT;
+    const total = Math.min(size, LOAD_LIMIT);
+    const big = total > TEXT_MAX;
+    if (big) setLoading(true, 0);
+    const bytes = await readBytes(total, big ? function (p) { setLoading(true, p); } : null);
+    const after = await space.artifact.info();
+    if (after.hash && info.hash && after.hash !== info.hash && attempt === 0) continue; // changed while reading
+    const d = CORE.decodeBytes(bytes, truncated);
+    return { text: d.text, hash: after.hash || info.hash || '', size: after.size || size, truncated: truncated, encoding: d.encoding, bom: d.bom };
+  }
+  throw new Error(T('文件一直在变化，暂时读不稳。', 'The file keeps changing; try again in a moment.'));
+}
+
+// keepView: an outside change reloaded the file; keep sort / search / tab.
+async function loadFromDisk(keepView) {
+  if (state.reading) { state.reloadQueued = true; return; }
+  state.reading = true;
+  const scroll = $('table-wrap').scrollTop;
+  setLoading(!state.header.length || !keepView);
+  let r;
+  try { r = await readFile(); }
+  finally { setLoading(false); state.reading = false; }
+  state.hash = r.hash;
+  state.size = r.size;
+  state.truncated = r.truncated;
+  state.encoding = r.encoding;
+  state.hadBOM = r.bom;
+  state.eol = CORE.detectEol(r.text);
+  state.trailingEol = r.text === '' || /[\r\n]$/.test(r.text);
+  state.delim = CORE.detectDelimiter(r.text, (state.meta && state.meta.name) || '');
+  const t = CORE.buildTable(CORE.parseCSV(r.text, state.delim), colLabel);
+  const sameShape = keepView && t.header.length === state.header.length;
+  state.header = t.header;
+  state.rows = t.rows;
+  state.undo = []; state.redo = []; state.savedDepth = 0; state.edited.clear();
+  state.roReason = state.mode === 'edit' && state.truncated
+    ? T('文件超过 16 MB，只载入了前 16 MB，为免丢数据此处只读', 'Over 16 MB: only the first 16 MB is loaded, so editing is off to avoid losing data')
+    : '';
+  if (!sameShape) {
+    state.hidden = new Set();
+    state.sortCol = -1; state.sortDir = 1;
+    state.filter = ''; $('filter').value = '';
+    state.shown = PAGE;
+    state.sel = null;
+  } else if (state.sel && state.sel.ri >= state.rows.length) state.sel = null;
+  setDirty(false);
+  structureChanged();
+  if (!sameShape) resetChart(); else clampChart();
+  renderAll();
+  if (sameShape) $('table-wrap').scrollTop = scroll;
+  if (state.reloadQueued) { state.reloadQueued = false; checkDisk(); }
+}
+
+// After rows or columns change shape.
+function structureChanged() {
+  state.vcols = [];
+  for (let c = 0; c < state.header.length; c++) if (!state.hidden.has(c)) state.vcols.push(c);
+  state.numeric = state.header.map(function (_, c) { return CORE.isNumericColumn(state.rows, c); });
+  state.search = new Array(state.rows.length);
+  state.stats = null;
+}
+function rowChanged(ri, c) {
+  state.search[ri] = undefined;
+  if (c !== undefined) state.numeric[c] = CORE.isNumericColumn(state.rows, c);
+  state.stats = null;
+}
+
+function resetChart() {
+  const cols = state.header.length, c = state.chart;
+  c.type = 'bar'; c.top = 12;
+  if (!cols) { c.x = -1; c.y = -1; c.agg = 'count'; return; }
+  // category: the first text column with repeats; value: the first numeric column
+  let x = -1;
+  for (let i = 0; i < cols; i++) if (!state.numeric[i]) { x = i; break; }
+  if (x < 0) x = 0;
+  let y = -1;
+  for (let i = 0; i < cols; i++) if (i !== x && state.numeric[i]) { y = i; break; }
+  c.x = x; c.y = y;
+  c.agg = y >= 0 ? 'sum' : 'count';
+}
+
+function clampChart() {
+  const cols = state.header.length, c = state.chart;
+  if (!cols) { c.x = -1; c.y = -1; return; }
+  if (c.x < 0 || c.x >= cols) c.x = 0;
+  if (c.y >= cols) c.y = -1;
+  if (c.y < 0 && c.agg !== 'count') {
+    for (let i = 0; i < cols; i++) if (i !== c.x && state.numeric[i]) { c.y = i; break; }
+    if (c.y < 0) c.agg = 'count';
+  }
+}
+
+/* ==========================================================================
+ * Table view
+ * ========================================================================== */
+function rowText(ri) {
+  let s = state.search[ri];
+  if (s === undefined) {
+    const row = state.rows[ri], vc = state.vcols;
+    s = '';
+    for (let k = 0; k < vc.length; k++) s += cellStr(row[vc[k]]).toLowerCase() + '\u0001';
+    state.search[ri] = s;
+  }
+  return s;
+}
+
+function computeView() {
+  const n = state.rows.length;
+  let idx = [];
+  const f = state.filter.trim().toLowerCase();
+  if (f) { for (let i = 0; i < n; i++) if (rowText(i).indexOf(f) >= 0) idx.push(i); }
+  else { idx = new Array(n); for (let i = 0; i < n; i++) idx[i] = i; }
+  if (state.sortCol >= 0 && state.sortCol < state.header.length) {
+    const col = state.sortCol, dir = state.sortDir, rows = state.rows;
+    if (state.numeric[col]) {
+      const key = new Float64Array(n);
+      for (const i of idx) key[i] = CORE.parseNumber(cellStr(rows[i][col]));
+      idx.sort(function (a, b) {
+        const na = key[a], nb = key[b], ea = Number.isNaN(na), eb = Number.isNaN(nb);
+        if (ea || eb) {
+          if (ea && eb) return cellStr(rows[a][col]).localeCompare(cellStr(rows[b][col])) * dir;
+          return ea ? 1 : -1; // blanks / non-numbers last
+        }
+        return (na - nb) * dir || a - b;
+      });
+    } else {
+      const coll = new Intl.Collator(state.zh ? 'zh' : undefined, { numeric: true, sensitivity: 'base' });
+      idx.sort(function (a, b) {
+        const va = cellStr(rows[a][col]), vb = cellStr(rows[b][col]);
+        const ea = va.trim() === '', eb = vb.trim() === '';
+        if (ea || eb) return ea === eb ? a - b : (ea ? 1 : -1);
+        return coll.compare(va, vb) * dir || a - b;
+      });
+    }
+  }
+  state.viewIdx = idx;
+  const pos = new Int32Array(n).fill(-1);
+  for (let k = 0; k < idx.length; k++) pos[idx[k]] = k;
+  state.posOf = pos;
+}
+
+function fillCell(td, ri, c) {
+  const v = cellStr(state.rows[ri][c]);
+  if (v === '') { td.textContent = ''; }
+  else td.textContent = v.length > 400 ? v.slice(0, 400) + '…' : v;
+  td.title = v.length > 60 || /[\r\n]/.test(v) ? (v.length > 600 ? v.slice(0, 600) + '…' : v) : '';
+  let cls = state.numeric[c] ? 'num' : '';
+  if (state.edited.has(ri + ':' + c)) cls += ' edited';
+  if (state.sel && state.sel.ri === ri && state.sel.c === c) cls += ' sel';
+  td.className = cls.trim();
+}
+
+function buildRow(ri) {
+  const tr = document.createElement('tr');
+  tr.dataset.ri = ri;
+  if (state.sel && state.sel.ri === ri && state.sel.c === -1) tr.className = 'row-sel';
+  const rn = document.createElement('td');
+  rn.className = 'rn';
+  rn.textContent = ri + 1;
+  tr.appendChild(rn);
+  const vc = state.vcols;
+  for (let k = 0; k < vc.length; k++) {
+    const td = document.createElement('td');
+    td.dataset.c = vc[k];
+    fillCell(td, ri, vc[k]);
+    tr.appendChild(td);
+  }
+  if (canEdit()) {
+    const tdd = document.createElement('td');
+    tdd.className = 'delcol';
+    const b = document.createElement('button');
+    b.className = 'row-del';
+    b.textContent = '×';
+    b.tabIndex = -1;
+    b.title = T('删除这一行', 'Delete this row');
+    tdd.appendChild(b);
+    tr.appendChild(tdd);
+  }
+  return tr;
+}
+
+function renderHead() {
+  const thead = $('thead');
+  thead.textContent = '';
+  const trh = document.createElement('tr');
+  const rn = document.createElement('th');
+  rn.className = 'rn';
+  rn.textContent = '#';
+  trh.appendChild(rn);
+  for (const c of state.vcols) {
+    const th = document.createElement('th');
+    th.dataset.c = c;
+    th.className = 'col-head' + (state.numeric[c] ? ' num' : '');
+    th.title = headName(c) + ' · ' + T('点击排序', 'click to sort');
+    const name = document.createElement('span');
+    name.textContent = headName(c);
+    th.appendChild(name);
+    if (state.sortCol === c) {
+      const mark = document.createElement('span');
+      mark.className = 'sort-mark';
+      mark.textContent = state.sortDir > 0 ? '▲' : '▼';
+      th.appendChild(mark);
+    }
+    trh.appendChild(th);
+  }
+  if (canEdit()) { const d = document.createElement('th'); d.className = 'delcol'; trh.appendChild(d); }
+  thead.appendChild(trh);
+}
+
+function renderTable() {
+  if (state.editing) cancelEdit();
+  computeView();
+  renderHead();
+  const tbody = $('tbody');
+  tbody.textContent = '';
+  const idx = state.viewIdx;
+  const limit = Math.min(idx.length, state.shown);
+  const frag = document.createDocumentFragment();
+  for (let k = 0; k < limit; k++) frag.appendChild(buildRow(idx[k]));
+  tbody.appendChild(frag);
+  updateTableFooter();
+  updateChrome();
+  updateStatus();
+}
+
+function appendRows(upTo) {
+  const idx = state.viewIdx;
+  const from = Math.min(state.shown, idx.length);
+  const to = Math.min(upTo, idx.length);
+  if (to <= from) return;
+  const frag = document.createDocumentFragment();
+  for (let k = from; k < to; k++) frag.appendChild(buildRow(idx[k]));
+  $('tbody').appendChild(frag);
+  state.shown = to;
+  updateTableFooter();
+}
+
+function updateTableFooter() {
+  const idx = state.viewIdx;
+  const limit = Math.min(idx.length, state.shown);
+  const rest = idx.length - limit;
+  $('more-wrap').hidden = rest <= 0;
+  if (rest > 0) $('btn-more').textContent = T('再显示 ' + Math.min(PAGE * 5, rest) + ' 行（还有 ' + rest + ' 行）', 'Show ' + Math.min(PAGE * 5, rest) + ' more (' + rest + ' left)');
+  const ge = $('grid-empty');
+  ge.textContent = '';
+  ge.hidden = idx.length > 0;
+  if (!idx.length) {
+    const msg = document.createElement('div');
+    if (state.filter.trim()) {
+      msg.textContent = T('没有匹配“' + state.filter.trim() + '”的行', 'No rows match “' + state.filter.trim() + '”');
+      ge.appendChild(msg);
+      const b = document.createElement('button');
+      b.className = 'btn small';
+      b.textContent = T('清除搜索', 'Clear search');
+      b.addEventListener('click', function () { setFilter(''); });
+      ge.appendChild(b);
+    } else {
+      msg.textContent = T('还没有数据行', 'No data rows yet');
+      ge.appendChild(msg);
+      if (canEdit()) {
+        const b = document.createElement('button');
+        b.className = 'btn small';
+        b.textContent = T('＋ 添加一行', '+ Add a row');
+        b.addEventListener('click', function () { addRow(); });
+        ge.appendChild(b);
+      }
+    }
+  }
+  const shownCols = state.vcols.length < state.header.length
+    ? T(' · 隐藏 ' + (state.header.length - state.vcols.length) + ' 列', ' · ' + (state.header.length - state.vcols.length) + ' hidden') : '';
+  $('table-info').textContent = (state.filter.trim()
+    ? T('匹配 ' + idx.length + ' / ' + state.rows.length + ' 行', idx.length + ' of ' + state.rows.length + ' rows')
+    : T('共 ' + state.rows.length + ' 行', state.rows.length + ' rows')) + shownCols;
+}
+
+function setFilter(v) {
+  state.filter = v;
+  if ($('filter').value !== v) $('filter').value = v;
+  state.shown = PAGE;
+  state.stats = null;
+  renderTable();
+  $('table-wrap').scrollTop = 0;
+}
+
+function sortBy(c) {
+  if (state.sortCol !== c) { state.sortCol = c; state.sortDir = 1; }
+  else if (state.sortDir === 1) state.sortDir = -1;
+  else { state.sortCol = -1; state.sortDir = 1; }
+  renderTable();
+}
+
+/* ---- selection & keyboard ---- */
+function tdFor(ri, c) {
+  const tr = $('tbody').querySelector('tr[data-ri="' + ri + '"]');
+  if (!tr) return null;
+  if (c === -1) return tr.firstChild;
+  return tr.querySelector('td[data-c="' + c + '"]');
+}
+
+function select(ri, c, opts) {
+  opts = opts || {};
+  const old = state.sel;
+  if (old) {
+    const otd = tdFor(old.ri, old.c);
+    if (otd) { otd.classList.remove('sel'); if (old.c === -1 && otd.parentNode) otd.parentNode.classList.remove('row-sel'); }
+  }
+  if (ri === null || ri === undefined) { state.sel = null; updateStatus(); return; }
+  state.sel = { ri: ri, c: c };
+  // make sure the row is rendered
+  const pos = state.posOf ? state.posOf[ri] : -1;
+  if (pos >= state.shown) appendRows(pos + PAGE);
+  const td = tdFor(ri, c);
+  if (td) {
+    if (c === -1) td.parentNode.classList.add('row-sel'); else td.classList.add('sel');
+    if (opts.scroll !== false) ensureVisible(td);
+  }
+  if (opts.focus !== false) try { $('table-wrap').focus({ preventScroll: true }); } catch (e) {}
+  updateStatus();
+}
+
+function ensureVisible(td) {
+  const wrap = $('table-wrap');
+  const headH = $('thead').offsetHeight || 0;
+  const rnW = state.sel && state.sel.c === -1 ? 0 : (($('thead').querySelector('.rn') || {}).offsetWidth || 0);
+  const top = td.offsetTop, bottom = top + td.offsetHeight;
+  if (top - headH < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - headH);
+  else if (bottom > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom - wrap.clientHeight;
+  const left = td.offsetLeft, right = left + td.offsetWidth;
+  if (left - rnW < wrap.scrollLeft) wrap.scrollLeft = Math.max(0, left - rnW);
+  else if (right > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = right - wrap.clientWidth;
+}
+
+function moveSel(dr, dc, opts) {
+  const idx = state.viewIdx;
+  if (!idx.length || !state.vcols.length) return;
+  if (!state.sel || state.posOf[state.sel.ri] < 0) { select(idx[0], state.vcols[0]); return; }
+  let pos = state.posOf[state.sel.ri];
+  let k = state.sel.c === -1 ? -1 : state.vcols.indexOf(state.sel.c);
+  if (opts && opts.abs === 'rowStart') k = 0;
+  else if (opts && opts.abs === 'rowEnd') k = state.vcols.length - 1;
+  else if (opts && opts.abs === 'top') pos = 0;
+  else if (opts && opts.abs === 'bottom') pos = idx.length - 1;
+  else {
+    if (opts && opts.wrap && dc) { // Tab: wrap to the next / previous row
+      k += dc;
+      if (k >= state.vcols.length) { k = 0; pos++; }
+      if (k < 0) { k = state.vcols.length - 1; pos--; }
+      if (pos < 0) { pos = 0; k = 0; }
+      if (pos >= idx.length) { pos = idx.length - 1; k = state.vcols.length - 1; }
+    } else {
+      if (state.sel.c === -1) k = dc > 0 ? 0 : -1;
+      else k = Math.max(-1, Math.min(state.vcols.length - 1, k + dc)); // left of the first column: the whole row
+      pos = Math.max(0, Math.min(idx.length - 1, pos + dr));
+    }
+  }
+  select(idx[pos], k < 0 ? -1 : state.vcols[k]);
+}
+
+function updateStatus() {
+  const el = $('sb-cell');
+  el.textContent = '';
+  const s = state.sel;
+  if (s && state.rows[s.ri]) {
+    const b = document.createElement('b');
+    if (s.c === -1) {
+      b.textContent = T('第 ' + (s.ri + 1) + ' 行', 'Row ' + (s.ri + 1));
+      el.appendChild(b);
+      el.appendChild(document.createTextNode('  ' + T('Ctrl+C 复制整行', 'Ctrl+C copies the row')));
+    } else {
+      b.textContent = CORE.colLetter(s.c) + (s.ri + 1) + ' · ' + headName(s.c);
+      el.appendChild(b);
+      const v = cellStr(state.rows[s.ri][s.c]);
+      el.appendChild(document.createTextNode('  ' + (v === '' ? T('（空）', '(empty)') : v.replace(/\r\n|\r|\n/g, ' ⏎ ').slice(0, 300))));
+    }
+  } else {
+    el.textContent = state.rows.length ? T('点选单元格后可用方向键移动', 'Click a cell, then move with the arrow keys') : '';
+  }
+  const hint = $('sb-hint');
+  hint.textContent = '';
+  const keys = canEdit()
+    ? [['Enter', T('编辑', 'edit')], ['Ctrl+C', T('复制', 'copy')], ['Ctrl+Z', T('撤销', 'undo')], ['Ctrl+S', T('保存', 'save')]]
+    : [['↑↓←→', T('移动', 'move')], ['Ctrl+C', T('复制', 'copy')], ['/', T('搜索', 'search')]];
+  keys.forEach(function (kv, i) {
+    if (i) hint.appendChild(document.createTextNode('  '));
+    const k = document.createElement('kbd'); k.textContent = kv[0];
+    hint.appendChild(k);
+    hint.appendChild(document.createTextNode(' ' + kv[1]));
+  });
+}
+
+function onGridKey(e) {
+  if (state.editing || !$('modal').hidden) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key;
+  if (mod && (k === 'c' || k === 'C')) { if (state.sel && !hasTextSelection()) { e.preventDefault(); copySelection(); } return; }
+  if (mod && !e.shiftKey && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(-1); return; }
+  if (mod && ((e.shiftKey && (k === 'z' || k === 'Z')) || k === 'y' || k === 'Y')) { e.preventDefault(); undoRedo(1); return; }
+  if (mod && k === 'Home') { e.preventDefault(); moveSel(0, 0, { abs: 'top' }); return; }
+  if (mod && k === 'End') { e.preventDefault(); moveSel(0, 0, { abs: 'bottom' }); return; }
+  if (mod || e.altKey) return;
+  switch (k) {
+    case 'ArrowDown': e.preventDefault(); moveSel(1, 0); return;
+    case 'ArrowUp': e.preventDefault(); moveSel(-1, 0); return;
+    case 'ArrowRight': e.preventDefault(); moveSel(0, 1); return;
+    case 'ArrowLeft': e.preventDefault(); moveSel(0, -1); return;
+    case 'PageDown': e.preventDefault(); moveSel(20, 0); return;
+    case 'PageUp': e.preventDefault(); moveSel(-20, 0); return;
+    case 'Home': e.preventDefault(); moveSel(0, 0, { abs: 'rowStart' }); return;
+    case 'End': e.preventDefault(); moveSel(0, 0, { abs: 'rowEnd' }); return;
+    case 'Tab': if (state.sel) { e.preventDefault(); moveSel(0, e.shiftKey ? -1 : 1, { wrap: true }); } return;
+    case 'Escape': if (state.sel) { e.preventDefault(); select(null); } return;
+    case '/': e.preventDefault(); $('filter').focus(); $('filter').select(); return;
+  }
+  if (!canEdit() || !state.sel) return;
+  if (state.sel.c === -1) {
+    if (k === 'Delete') { e.preventDefault(); deleteRow(state.sel.ri); }
+    return;
+  }
+  if (k === 'Enter' || k === 'F2') { e.preventDefault(); startEdit(state.sel.ri, state.sel.c); return; }
+  if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); setCell(state.sel.ri, state.sel.c, ''); return; }
+  if (k.length === 1 && !e.isComposing) { e.preventDefault(); startEdit(state.sel.ri, state.sel.c, k); }
+}
+
+function hasTextSelection() {
+  const s = window.getSelection && window.getSelection();
+  return !!(s && String(s).length);
+}
+
+async function copySelection() {
+  const s = state.sel;
+  if (!s || !state.rows[s.ri]) return;
+  let text, what;
+  if (s.c === -1) {
+    text = CORE.tsvLine(state.vcols.map(function (c) { return state.rows[s.ri][c]; }));
+    what = T('已复制第 ' + (s.ri + 1) + ' 行', 'Row ' + (s.ri + 1) + ' copied');
+  } else {
+    text = cellStr(state.rows[s.ri][s.c]);
+    what = T('已复制单元格', 'Cell copied');
+  }
+  toast(await copyText(text) ? what : T('复制失败：此环境不允许写剪贴板', 'Copy failed: the clipboard is not available here'));
+}
+
+/* ---- grid mouse ---- */
+function onGridClick(e) {
+  const del = e.target.closest('button.row-del');
+  if (del) {
+    const tr = del.closest('tr');
+    if (tr) deleteRow(Number(tr.dataset.ri));
+    return;
+  }
+  if (state.editing && e.target.closest('td.editing')) return;
+  const td = e.target.closest('td');
+  if (!td || !td.parentNode.dataset.ri) return;
+  const ri = Number(td.parentNode.dataset.ri);
+  if (td.classList.contains('rn')) select(ri, -1, { scroll: false });
+  else if (td.dataset.c !== undefined) select(ri, Number(td.dataset.c), { scroll: false });
+}
+
+function onGridDblClick(e) {
+  if (!canEdit() || state.editing) return;
+  const td = e.target.closest('td');
+  if (!td || td.dataset.c === undefined || !td.parentNode.dataset.ri) return;
+  startEdit(Number(td.parentNode.dataset.ri), Number(td.dataset.c));
+}
+
+function onGridContext(e) {
+  const td = e.target.closest('td');
+  if (!td || !td.parentNode.dataset.ri || state.editing) return;
+  e.preventDefault();
+  const ri = Number(td.parentNode.dataset.ri);
+  const c = td.dataset.c !== undefined ? Number(td.dataset.c) : -1;
+  select(ri, c, { scroll: false });
+  const items = [];
+  if (c >= 0) items.push({ label: T('复制单元格', 'Copy cell'), key: 'Ctrl+C', fn: copySelection });
+  items.push({ label: T('复制整行', 'Copy row'), fn: function () { select(ri, -1, { scroll: false }); copySelection(); } });
+  if (c >= 0) items.push({ label: T('按此值筛选', 'Filter by this value'), disabled: cellStr(state.rows[ri][c]).trim() === '', fn: function () { setFilter(cellStr(state.rows[ri][c]).trim()); } });
+  if (canEdit()) {
+    items.push('-');
+    if (c >= 0) items.push({ label: T('编辑', 'Edit'), key: 'Enter', fn: function () { startEdit(ri, c); } });
+    items.push({ label: T('在上方插入行', 'Insert row above'), fn: function () { insertRowAt(ri, 0); } });
+    items.push({ label: T('在下方插入行', 'Insert row below'), fn: function () { insertRowAt(ri, 1); } });
+    items.push({ label: T('删除此行', 'Delete row'), danger: true, fn: function () { deleteRow(ri); } });
+  }
+  openMenu(items, { x: e.clientX, y: e.clientY });
+}
+
+/* ==========================================================================
+ * Editing (edit viewers only)
+ * ========================================================================== */
+function startEdit(ri, c, initial) {
+  if (!canEdit() || state.saving) return;
+  if (state.editing) commitEdit(true);
+  select(ri, c, { focus: false });
+  const td = tdFor(ri, c);
+  if (!td) return;
+  const old = cellStr(state.rows[ri][c]);
+  const ta = document.createElement('textarea');
+  ta.className = 'cell-edit';
+  ta.value = initial !== undefined ? initial : old;
+  ta.rows = 1;
+  ta.spellcheck = false;
+  const w = Math.max(td.offsetWidth - 8, 120);
+  td.textContent = '';
+  td.title = '';
+  td.classList.add('editing');
+  ta.style.width = Math.min(Math.max(w, 160), 520) + 'px';
+  td.appendChild(ta);
+  state.editing = { ri: ri, c: c, ta: ta, td: td, old: old };
+  const grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + 'px'; };
+  grow();
+  ta.addEventListener('input', function () { grow(); updateChrome(); });
+  ta.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+  ta.addEventListener('keydown', function (ev) {
+    ev.stopPropagation();
+    if (ev.isComposing) return;
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.altKey) { ev.preventDefault(); commitEdit(true); moveSel(1, 0); }
+    else if (ev.key === 'Enter' && ev.altKey) { // Alt+Enter: newline like a spreadsheet
+      ev.preventDefault();
+      const p = ta.selectionStart;
+      ta.value = ta.value.slice(0, p) + '\n' + ta.value.slice(ta.selectionEnd);
+      ta.selectionStart = ta.selectionEnd = p + 1; grow();
+    }
+    else if (ev.key === 'Tab') { ev.preventDefault(); commitEdit(true); moveSel(0, ev.shiftKey ? -1 : 1, { wrap: true }); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); commitEdit(false); try { $('table-wrap').focus({ preventScroll: true }); } catch (e) {} }
+    else if ((ev.ctrlKey || ev.metaKey) && (ev.key === 's' || ev.key === 'S')) { ev.preventDefault(); onSaveClick(); }
+  });
+  ta.addEventListener('blur', function () { if (state.editing && state.editing.ta === ta) commitEdit(true); });
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = ta.value.length; // caret at the end, like F2 in a spreadsheet
+  updateChrome();
+}
+
+function commitEdit(keep) {
+  const ed = state.editing;
+  if (!ed) return;
+  state.editing = null;
+  const v = editorValue(ed);
+  ed.td.classList.remove('editing');
+  if (keep && v !== ed.old) setCell(ed.ri, ed.c, v, true);
+  else { fillCell(ed.td, ed.ri, ed.c); updateChrome(); }
+}
+// A textarea turns CRLF into LF; give a cell that had CRLF line breaks its
+// CRLF back so an untouched multi-line cell does not count as a change.
+function editorValue(ed) {
+  const v = ed.ta.value;
+  return ed.old.indexOf('\r\n') >= 0 ? v.replace(/\r?\n/g, '\r\n') : v;
+}
+function editorChanged() { return !!state.editing && editorValue(state.editing) !== state.editing.old; }
+function cancelEdit() { if (state.editing) commitEdit(false); }
+
+function setCell(ri, c, v, fromEditor) {
+  const row = state.rows[ri];
+  if (!row || cellStr(row[c]) === v) { if (fromEditor) { const td = tdFor(ri, c); if (td) fillCell(td, ri, c); } return; }
+  pushOp({ t: 'cell', ri: ri, c: c, old: cellStr(row[c]), nu: v });
+  row[c] = v;
+  state.edited.add(ri + ':' + c);
+  const wasNum = state.numeric[c];
+  rowChanged(ri, c);
+  if (wasNum !== state.numeric[c]) { renderTable(); select(ri, c, { focus: false }); }
+  else { const td = tdFor(ri, c); if (td) fillCell(td, ri, c); }
+  updateStatus();
+}
+
+function pushOp(op) {
+  if (state.savedDepth > state.undo.length) state.savedDepth = -1; // the saved state is gone from history
+  state.undo.push(op);
+  state.redo = [];
+  if (state.undo.length > 500) { state.undo.shift(); state.savedDepth--; }
+  setDirty(true);
+}
+
+function setDirty(on) {
+  state.dirty = on;
+  try { const p = space.ui.dirty(!!on); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  updateChrome();
+}
+
+function insertRowAt(ri, after) {
+  if (!canEdit()) return;
+  const at = Math.max(0, Math.min(state.rows.length, ri + (after ? 1 : 0)));
+  const row = new Array(state.header.length).fill('');
+  applyOp({ t: 'insrow', ri: at, row: row }, 1);
+  pushOp({ t: 'insrow', ri: at, row: row });
+  afterStructural();
+  // a new blank row may not match the search; show it anyway by clearing it
+  if (state.posOf[at] < 0 && state.filter) setFilter('');
+  if (state.vcols.length) startEdit(at, state.vcols[0]);
+}
+
+function addRow() {
+  if (!canEdit() || !state.header.length || state.saving) return;
+  if (state.filter) { state.filter = ''; $('filter').value = ''; }
+  if (state.sortCol >= 0) { state.sortCol = -1; state.sortDir = 1; }
+  insertRowAt(state.rows.length, 0);
+}
+
+function deleteRow(ri) {
+  if (!canEdit() || !(ri >= 0 && ri < state.rows.length)) return;
+  if (state.editing) cancelEdit();
+  const pos = state.posOf ? state.posOf[ri] : -1;
+  const op = { t: 'delrow', ri: ri, row: state.rows[ri] };
+  applyOp(op, 1);
+  pushOp(op);
+  afterStructural();
+  const idx = state.viewIdx;
+  if (idx.length && pos >= 0) select(idx[Math.min(pos, idx.length - 1)], -1);
+  else select(null);
+  toast(T('已删除第 ' + (ri + 1) + ' 行 · Ctrl+Z 撤销', 'Row ' + (ri + 1) + ' deleted · Ctrl+Z to undo'));
+}
+
+// Column helpers keep hidden / sort / chart / edited marks in step.
+function shiftCols(ci, delta) {
+  const mapIdx = function (c) { return delta < 0 ? (c === ci ? -1 : c > ci ? c - 1 : c) : (c >= ci ? c + 1 : c); };
+  const h = new Set();
+  state.hidden.forEach(function (c) { const m = mapIdx(c); if (m >= 0) h.add(m); });
+  state.hidden = h;
+  if (state.sortCol >= 0) { const m = mapIdx(state.sortCol); state.sortCol = m; if (m < 0) state.sortDir = 1; }
+  const ch = state.chart;
+  if (ch.x >= 0) ch.x = Math.max(0, mapIdx(ch.x));
+  if (ch.y >= 0) ch.y = mapIdx(ch.y);
+  const ed = new Set();
+  state.edited.forEach(function (key) {
+    const p = key.split(':'); const m = mapIdx(Number(p[1]));
+    if (m >= 0) ed.add(p[0] + ':' + m);
+  });
+  state.edited = ed;
+}
+function shiftRows(ri, delta) {
+  const ed = new Set();
+  state.edited.forEach(function (key) {
+    const p = key.split(':'); let r = Number(p[0]);
+    if (delta < 0) { if (r === ri) return; if (r > ri) r--; } else if (r >= ri) r++;
+    ed.add(r + ':' + p[1]);
+  });
+  state.edited = ed;
+}
+
+function applyOp(op, dir) {
+  const rows = state.rows;
+  switch (op.t) {
+    case 'cell':
+      rows[op.ri][op.c] = dir > 0 ? op.nu : op.old;
+      state.edited.add(op.ri + ':' + op.c);
+      return { ri: op.ri, c: op.c };
+    case 'insrow':
+    case 'delrow': {
+      const insert = (op.t === 'insrow') === (dir > 0);
+      if (insert) { rows.splice(op.ri, 0, op.row); shiftRows(op.ri, 1); }
+      else { rows.splice(op.ri, 1); shiftRows(op.ri, -1); }
+      return { ri: insert ? op.ri : Math.min(op.ri, rows.length - 1), c: -1, structural: true };
+    }
+    case 'addcol':
+    case 'delcol': {
+      const insert = (op.t === 'addcol') === (dir > 0);
+      if (insert) {
+        state.header.splice(op.ci, 0, op.name);
+        for (let i = 0; i < rows.length; i++) rows[i].splice(op.ci, 0, op.values ? op.values[i] : '');
+        shiftCols(op.ci, 1);
+      } else {
+        if (op.t === 'delcol' && !op.values) op.values = rows.map(function (r) { return r[op.ci]; });
+        state.header.splice(op.ci, 1);
+        for (let i = 0; i < rows.length; i++) rows[i].splice(op.ci, 1);
+        shiftCols(op.ci, -1);
+      }
+      return { structural: true, cols: true };
+    }
+    case 'rename':
+      state.header[op.ci] = dir > 0 ? op.nu : op.old;
+      return { structural: true, cols: true };
+    case 'newtable':
+      if (dir > 0) { state.header = op.header.slice(); state.rows = []; }
+      else { state.header = []; state.rows = []; }
+      return { structural: true, cols: true };
+  }
+  return {};
+}
+
+function afterStructural() {
+  structureChanged();
+  clampChart();
+  renderAll();
+}
+
+function undoRedo(dir) {
+  if (!canEdit() || state.saving) return;
+  if (state.editing) cancelEdit();
+  const from = dir < 0 ? state.undo : state.redo;
+  const to = dir < 0 ? state.redo : state.undo;
+  const op = from.pop();
+  if (!op) { toast(dir < 0 ? T('没有可撤销的操作', 'Nothing to undo') : T('没有可重做的操作', 'Nothing to redo')); return; }
+  const at = applyOp(op, dir);
+  to.push(op);
+  setDirty(state.undo.length !== state.savedDepth);
+  if (at.structural) afterStructural();
+  else { rowChanged(at.ri, at.c); renderTable(); }
+  if (at.ri !== undefined && at.ri >= 0 && state.posOf && state.posOf[at.ri] >= 0) select(at.ri, at.c);
+  else updateChrome();
+}
+
+function newTable() {
+  if (!canEdit() || state.header.length) return;
+  const header = [colLabel(0), colLabel(1)];
+  const op = { t: 'newtable', header: header };
+  applyOp(op, 1);
+  pushOp(op);
+  structureChanged();
+  resetChart();
+  renderAll();
+}
+
+/* ---- columns menu ---- */
+function openColumnsMenu(anchor) {
+  const m = $('menu');
+  m.textContent = '';
+  const head = document.createElement('div');
+  head.className = 'm-head';
+  head.textContent = canEdit() ? T('勾选要显示的列；可直接改列名', 'Tick the columns to show; rename in place') : T('勾选要显示的列', 'Tick the columns to show');
+  m.appendChild(head);
+  state.header.forEach(function (_, c) {
+    const row = document.createElement('div');
+    row.className = 'col-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !state.hidden.has(c);
+    cb.title = T('显示 / 隐藏', 'Show / hide');
+    cb.addEventListener('change', function () {
+      if (cb.checked) state.hidden.delete(c);
+      else {
+        if (state.hidden.size >= state.header.length - 1) { cb.checked = true; toast(T('至少保留一列', 'Keep at least one column')); return; }
+        state.hidden.add(c);
+      }
+      columnsVisibilityChanged();
+    });
+    if (canEdit()) {
+      row.appendChild(cb);
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.value = state.header[c];
+      inp.placeholder = colLabel(c);
+      inp.spellcheck = false;
+      const commit = function () {
+        const v = inp.value;
+        if (v === state.header[c]) return;
+        const op = { t: 'rename', ci: c, old: state.header[c], nu: v };
+        applyOp(op, 1); pushOp(op);
+        renderHead(); updateStatus();
+        if (state.tab !== 'table') renderAll();
+      };
+      inp.addEventListener('change', commit);
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); commit(); inp.blur(); } });
+      row.appendChild(inp);
+      const del = document.createElement('button');
+      del.className = 'icon-btn';
+      del.textContent = '×';
+      del.title = T('删除这一列', 'Delete this column');
+      del.disabled = state.header.length <= 1;
+      del.addEventListener('click', function () {
+        const op = { t: 'delcol', ci: c, name: state.header[c] };
+        applyOp(op, 1); pushOp(op);
+        afterStructural();
+        toast(T('已删除列「' + (op.name || colLabel(c)) + '」· Ctrl+Z 撤销', 'Column “' + (op.name || colLabel(c)) + '” deleted · Ctrl+Z to undo'));
+        openColumnsMenu(anchor);
+      });
+      row.appendChild(del);
+    } else {
+      const lab = document.createElement('label');
+      lab.appendChild(cb);
+      const sp = document.createElement('span');
+      sp.textContent = headName(c);
+      lab.appendChild(sp);
+      row.appendChild(lab);
+    }
+    m.appendChild(row);
+  });
+  const foot = document.createElement('div');
+  foot.className = 'm-foot';
+  const all = document.createElement('button');
+  all.className = 'btn small';
+  all.textContent = T('全部显示', 'Show all');
+  all.disabled = !state.hidden.size;
+  all.addEventListener('click', function () { state.hidden.clear(); columnsVisibilityChanged(); openColumnsMenu(anchor); });
+  foot.appendChild(all);
+  if (canEdit()) {
+    const add = document.createElement('button');
+    add.className = 'btn small';
+    add.textContent = T('＋ 添加列', '+ Add column');
+    add.addEventListener('click', function () {
+      const ci = state.header.length;
+      const op = { t: 'addcol', ci: ci, name: colLabel(ci) };
+      applyOp(op, 1); pushOp(op);
+      afterStructural();
+      openColumnsMenu(anchor);
+      const inputs = $('menu').querySelectorAll('input[type=text]');
+      const last = inputs[inputs.length - 1];
+      if (last) { last.focus(); last.select(); }
+    });
+    foot.appendChild(add);
+  }
+  m.appendChild(foot);
+  showMenuAt(anchor);
+}
+
+function columnsVisibilityChanged() {
+  state.vcols = [];
+  for (let c = 0; c < state.header.length; c++) if (!state.hidden.has(c)) state.vcols.push(c);
+  state.search = new Array(state.rows.length);
+  if (state.sel && state.sel.c >= 0 && state.hidden.has(state.sel.c)) state.sel = null;
+  renderTable();
+}
+
+/* ---- generic menu ---- */
+let menuOpenedAt = 0;
+function openMenu(items, at) {
+  const m = $('menu');
+  m.textContent = '';
+  for (const it of items) {
+    if (it === '-') { const s = document.createElement('div'); s.className = 'm-sep'; m.appendChild(s); continue; }
+    const b = document.createElement('button');
+    b.className = 'mi' + (it.danger ? ' danger' : '');
+    b.setAttribute('role', 'menuitem');
+    b.disabled = !!it.disabled;
+    const l = document.createElement('span');
+    l.textContent = it.label;
+    b.appendChild(l);
+    if (it.key) { const k = document.createElement('span'); k.className = 'mi-key'; k.textContent = it.key; b.appendChild(k); }
+    b.addEventListener('click', function (ev) { closeMenu(); it.fn(ev); });
+    m.appendChild(b);
+  }
+  showMenuAt(at);
+  const first = m.querySelector('.mi:not(:disabled)');
+  if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
+}
+
+function showMenuAt(at) {
+  const m = $('menu');
+  m.hidden = false;
+  m.style.left = '0px'; m.style.top = '0px';
+  let x, y;
+  if (at instanceof Element) { const r = at.getBoundingClientRect(); x = r.right - m.offsetWidth; y = r.bottom + 4; if (x < 8) x = r.left; }
+  else { x = at.x; y = at.y; }
+  x = Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8));
+  if (y + m.offsetHeight > window.innerHeight - 8) y = Math.max(8, (at instanceof Element ? at.getBoundingClientRect().top - 4 : y) - m.offsetHeight);
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+  menuOpenedAt = Date.now();
+}
+function closeMenu() { $('menu').hidden = true; }
+
+function openMoreMenu(anchor) {
+  const any = state.header.length > 0;
+  const filtered = !!state.filter.trim() || state.sortCol >= 0 || state.hidden.size > 0;
+  const items = [
+    { label: T('复制为 TSV（可粘贴到 Excel）', 'Copy as TSV (pastes into Excel)'), disabled: !any, fn: function () { copyView('tsv'); } },
+    { label: T('复制为 CSV', 'Copy as CSV'), disabled: !any, fn: function () { copyView('csv'); } },
+    { label: T('复制为 Markdown', 'Copy as Markdown'), disabled: !any, fn: function () { copyView('md'); } }
+  ];
+  if (canEdit()) {
+    items.push('-');
+    items.push({ label: filtered ? T('导出当前视图为新文件…', 'Export this view as a new file…') : T('导出为新文件…', 'Export as a new file…'), disabled: !any, fn: function () { openExport(); } });
+  }
+  items.push('-');
+  items.push({ label: T('重新载入磁盘上的文件', 'Reload from disk'), fn: function () {
+    if (state.dirty) { // no confirm() in the sandbox: ask in the banner
+      showBanner(T('重新载入会丢弃未保存的改动。', 'Reloading drops your unsaved edits.'), [reloadAction(true), closeAction()]);
+      return;
+    }
+    hideBanner(); loadFromDisk(true).catch(showFatal);
+  } });
+  openMenu(items, anchor);
+}
+
+function viewRows() {
+  computeView();
+  return state.viewIdx.map(function (i) { return state.rows[i]; });
+}
+
+async function copyView(kind) {
+  if (state.editing) commitEdit(true);
+  const rows = viewRows();
+  const cols = state.vcols;
+  let text;
+  if (kind === 'tsv') text = [CORE.tsvLine(cols.map(function (c) { return state.header[c]; }))]
+    .concat(rows.map(function (r) { return CORE.tsvLine(cols.map(function (c) { return r[c]; })); })).join('\n');
+  else if (kind === 'md') text = CORE.markdownTable(state.header, rows, cols, rows.length);
+  else text = CORE.serializeCSV(state.header, rows, state.delim, state.eol, { cols: cols });
+  const ok = await copyText(text);
+  toast(ok ? T('已复制 ' + rows.length + ' 行 × ' + cols.length + ' 列', 'Copied ' + rows.length + ' rows × ' + cols.length + ' columns')
+           : T('复制失败：此环境不允许写剪贴板', 'Copy failed: the clipboard is not available here'));
+}
+
+/* ==========================================================================
+ * Saving (edit viewers only). writeBegin is always the first await after the
+ * press, so the press still counts; the export happens after it.
+ * ========================================================================== */
+function showBanner(text, actions, kind) {
+  $('banner-text').textContent = text;
+  const acts = $('banner-acts');
+  acts.textContent = '';
+  (actions || []).forEach(function (a) {
+    const b = document.createElement('button');
+    b.className = 'btn small' + (a.primary ? ' primary' : a.ghost ? ' ghost' : '');
+    b.textContent = a.label;
+    b.addEventListener('click', a.fn);
+    acts.appendChild(b);
+  });
+  const banner = $('banner');
+  banner.className = 'banner' + (kind ? ' ' + kind : '');
+  banner.hidden = false;
+}
+function hideBanner() { $('banner').hidden = true; }
+function closeAction() { return { label: T('关闭', 'Dismiss'), ghost: true, fn: hideBanner }; }
+function reloadAction(primary) {
+  return { label: T('重新载入（丢弃我的改动）', 'Reload (drop my edits)'), primary: !!primary, fn: function () { hideBanner(); loadFromDisk(false).catch(showFatal); } };
+}
+
+function saveErrorMessage(err) {
+  const code = err && err.code;
+  if (code === 'needs_gesture') return T('这次点击已过期，请再点一次「保存」。', 'That press expired — press Save again.');
+  if (code === 'not_allowed' || code === 'not_open_to_you' || code === 'not_granted') return T('没有权限写入这个文件。', 'You may not write this file.');
+  if (code === 'too_large') return T('文件太大，无法写入。', 'The file is too large to write.');
+  if (code === 'stale_handle') return T('写入会话已过期，请再保存一次。', 'The write session expired — save again.');
+  if (code === 'not_found') return T('原文件已不在了，可以「另存副本」。', 'The file is gone — use Save copy instead.');
+  if (code === 'rate_limited') return T('写入太频繁，请稍后再保存。', 'Too many writes — save again in a moment.');
+  return T('保存失败：', 'Save failed: ') + (err && err.message ? err.message : String(err));
+}
+
+// opts: { asNew: name, force: bool, rows: [...], cols: [...] (export) }
+async function performSave(opts) {
+  opts = opts || {};
+  if (!canEdit() || state.saving) return;
+  state.saving = true;
+  let w;
+  try {
+    w = await space.artifact.writeBegin();           // first await: the press is checked here
+  } catch (err) {
+    state.saving = false;
+    updateChrome();
+    reportSaveError(err, opts);
+    return;
+  }
+  updateChrome();
+  try {
+    if (state.editing) commitEdit(true);
+    const exportRows = opts.rows || state.rows;
+    const text = CORE.serializeCSV(state.header, exportRows, state.delim, state.eol,
+      { cols: opts.cols, trailingEol: state.trailingEol || !!opts.asNew });
+    let encoding = state.encoding, bom = state.hadBOM, switched = false;
+    let bytes = CORE.encodeText(text, encoding, bom);
+    if (!bytes) { // a character GBK cannot hold: write UTF-8 with BOM (Excel reads it)
+      encoding = 'utf-8'; bom = true; switched = true;
+      bytes = CORE.encodeText(text, encoding, bom);
+    }
+    const chunkMax = Math.max(4096, Math.min(Number(w.chunkMax) || 262144, 512 * 1024));
+    const offs = [];
+    for (let off = 0; off < bytes.length; off += chunkMax) offs.push(off);
+    let k = 0;
+    const pump = async function () {
+      while (k < offs.length) {
+        const off = offs[k++];
+        await space.artifact.writeChunk(w.writeId, off, CORE.bytesToBase64(bytes.subarray(off, Math.min(bytes.length, off + chunkMax))));
+      }
+    };
+    const pumps = [];
+    for (let p = 0; p < Math.min(4, offs.length); p++) pumps.push(pump());
+    await Promise.all(pumps);
+    let res;
+    if (opts.asNew) {
+      res = await space.artifact.commit({ writeId: w.writeId, as: 'newFile', name: opts.asNew });
+      toast(T('已另存为 ' + (res.name || opts.asNew), 'Saved as ' + (res.name || opts.asNew)) + (switched ? T('（UTF-8 编码）', ' (UTF-8)') : ''));
+    } else {
+      let base = state.hash;
+      if (opts.force) { const cur = await space.artifact.info(); base = cur.hash || base; }
+      res = await space.artifact.commit({ writeId: w.writeId, baseHash: base });
+      state.hash = res.hash || state.hash;
+      state.encoding = encoding; state.hadBOM = bom;
+      state.size = bytes.length;
+      state.savedDepth = state.undo.length;
+      state.edited.clear();
+      setDirty(false);
+      hideBanner();
+      document.querySelectorAll('#tbody td.edited').forEach(function (td) { td.classList.remove('edited'); });
+      let msg = res.version ? T('已保存 · 版本 ' + res.version, 'Saved · version ' + res.version) : T('已保存', 'Saved');
+      if (switched) {
+        msg += T('；含 GBK 无法表示的字符，已改存为 UTF-8（带 BOM）', '; it had characters GBK cannot hold, so it was saved as UTF-8 with BOM');
+        showBanner(msg, [closeAction()], 'info');
+      }
+      toast(msg);
+    }
+  } catch (err) {
+    reportSaveError(err, opts);
+  } finally {
+    state.saving = false;
+    updateChrome();
+  }
+}
+
+function reportSaveError(err, opts) {
+  const code = err && err.code;
+  if (code === 'conflict' && opts.asNew) {
+    toast(T('已有同名文件，请换个名字。', 'A file with that name exists — pick another name.'));
+    if (opts.rows) openExport(opts.asNew); else openSaveAs(opts.asNew);
+    return;
+  }
+  if (code === 'conflict') {
+    showBanner(T('保存前文件已在磁盘上被改过（可能是智能体或别人改的）。', 'The file changed on disk before your save (an agent or someone else changed it).'), [
+      { label: T('仍然覆盖', 'Overwrite anyway'), primary: true, fn: function () { performSave({ force: true }); } },
+      { label: T('另存副本…', 'Save a copy…'), fn: function () { openSaveAs(); } },
+      reloadAction(false)
+    ], 'error');
+    return;
+  }
+  const msg = saveErrorMessage(err);
+  const acts = [];
+  if (code === 'needs_gesture' || code === 'stale_handle') acts.push({ label: T('保存', 'Save'), primary: true, fn: function () { performSave(opts); } });
+  if (code === 'not_found') acts.push({ label: T('另存副本…', 'Save a copy…'), primary: true, fn: function () { openSaveAs(); } });
+  acts.push(closeAction());
+  showBanner(msg, acts, 'error');
+}
+
+function onSaveClick() {
+  if (!canEdit() || state.saving) return;
+  if (!state.dirty && !editorChanged()) {
+    toast(T('没有需要保存的改动', 'Nothing to save'));
+    return;
+  }
+  performSave({});
+}
+
+function baseName() { return (state.meta && state.meta.name) || 'table.csv'; }
+function copyName(suffixZh, suffixEn) {
+  const base = baseName();
+  const m = base.match(/^(.*?)(\.[A-Za-z0-9]+)$/);
+  const suffix = T(suffixZh, suffixEn);
+  return m ? m[1] + suffix + m[2] : base + suffix + '.csv';
+}
+function withExt(name) {
+  if (/\.[A-Za-z0-9]+$/.test(name)) return name;
+  const m = baseName().match(/(\.[A-Za-z0-9]+)$/);
+  return name + (m ? m[1] : '.csv');
+}
+
+let modalOk = null;
+function openModal(title, sub, value, okLabel, onOk) {
+  $('modal-title').textContent = title;
+  $('modal-sub').textContent = sub || '';
+  $('modal-input').value = value;
+  $('modal-ok').textContent = okLabel;
+  $('modal-cancel').textContent = T('取消', 'Cancel');
+  modalOk = onOk;
+  $('modal').hidden = false;
+  const inp = $('modal-input');
+  inp.focus();
+  const dot = value.lastIndexOf('.');
+  inp.setSelectionRange(0, dot > 0 ? dot : value.length);
+}
+function closeModal() { $('modal').hidden = true; modalOk = null; }
+
+// The OK press is the save press: performSave calls writeBegin first.
+function confirmModal() {
+  const name = $('modal-input').value.trim();
+  if (!name) { toast(T('请填写文件名', 'Enter a file name')); return; }
+  if (/[\\/]/.test(name)) { toast(T('文件名里不能有斜杠', 'No slashes in the file name')); return; }
+  const fn = modalOk;
+  closeModal();
+  if (fn) fn(withExt(name));
+}
+
+function openSaveAs(prefill) {
+  if (!canEdit()) return;
+  openModal(T('另存为副本', 'Save a copy as'), T('保存到同一文件夹，原文件不变。', 'Saved next to this file; the original stays as it is.'),
+    prefill || copyName('-副本', '-copy'), T('保存副本', 'Save copy'),
+    function (name) { performSave({ asNew: name }); });
+}
+
+function openExport(prefill) {
+  if (!canEdit()) return;
+  const rows = viewRows();
+  const cols = state.vcols.slice();
+  openModal(T('导出当前视图', 'Export this view'),
+    T('按当前的搜索、排序和显示的列，写出 ' + rows.length + ' 行 × ' + cols.length + ' 列到新文件。', 'Writes ' + rows.length + ' rows × ' + cols.length + ' columns, as searched, sorted and shown now, to a new file.'),
+    prefill || copyName('-导出', '-export'), T('导出', 'Export'),
+    function (name) { performSave({ asNew: name, rows: rows, cols: cols }); });
+}
+
+/* ==========================================================================
+ * Charts (follow the search: with a filter on, they use the matching rows)
+ * ========================================================================== */
+function analysisRows() {
+  if (!state.filter.trim()) return state.rows;
+  computeView();
+  return state.viewIdx.map(function (i) { return state.rows[i]; });
+}
+
+function rebuildChartControls() {
+  const c = state.chart;
+  const xs = $('chart-x'), ys = $('chart-y');
+  xs.textContent = '';
+  ys.textContent = '';
+  state.header.forEach(function (_, i) {
+    const label = headName(i);
+    xs.appendChild(new Option(label, String(i)));
+    ys.appendChild(new Option((state.numeric[i] ? '# ' : '') + label, String(i)));
+  });
+  if (!state.header.length) return;
+  clampChart();
+  xs.value = String(c.x);
+  if (c.y >= 0) ys.value = String(c.y);
+  $('chart-type').value = c.type;
+  $('chart-agg').value = c.agg;
+  $('chart-top').value = String(c.top);
+  $('ctl-top').style.display = c.type === 'line' ? 'none' : '';
+  $('ctl-y').style.display = c.agg === 'count' ? 'none' : '';
+}
+
+function chartData() {
+  const c = state.chart;
+  const cols = state.header.length;
+  if (!cols) return null;
+  const xCol = Math.min(Math.max(c.x, 0), cols - 1);
+  const yCol = c.agg === 'count' || c.y < 0 ? -1 : Math.min(c.y, cols - 1);
+  const agg = yCol < 0 ? 'count' : c.agg;
+  const rows = analysisRows();
+  const raw = CORE.aggregate(rows, { x: xCol, y: yCol, agg: agg });
+  const emptyLabel = T('(空)', '(empty)');
+  let items = raw.map(function (g) { return { key: g.key === '' ? emptyLabel : g.key, value: g.value, count: g.count }; });
+  const total = items.length;
+  const notes = [];
+  if (state.filter.trim()) notes.push(T('基于筛选后的 ' + rows.length + ' 行', 'from ' + rows.length + ' matching rows'));
+  if (c.type === 'line') {
+    const num = function (it) { return CORE.parseNumber(it.key); };
+    const allNumeric = items.every(function (it) { return !Number.isNaN(num(it)); });
+    if (allNumeric) items.sort(function (a, b) { return num(a) - num(b); });
+    else items.sort(function (a, b) { return String(a.key).localeCompare(String(b.key), undefined, { numeric: true }); });
+    if (items.length > 400) {
+      items = items.slice(0, 400);
+      notes.push(T('只画前 400 个点，共 ' + total + ' 个', 'first 400 of ' + total + ' points'));
+    }
+  } else {
+    items.sort(function (a, b) { return b.value - a.value; });
+    if (items.length > c.top) {
+      const rest = items.slice(c.top);
+      items = items.slice(0, c.top);
+      notes.push(T('显示前 ' + c.top + ' 类，共 ' + total + ' 类', 'top ' + c.top + ' of ' + total));
+      if (c.type === 'donut' && (agg === 'count' || agg === 'sum')) {
+        const other = rest.reduce(function (a, it) { return a + it.value; }, 0);
+        if (other > 0) items.push({ key: T('其他', 'Other'), value: other, count: 0, other: true });
+      }
+    }
+  }
+  if (yCol >= 0 && !state.numeric[yCol]) notes.push(T('数值列不是数字列', 'the value column is not numeric'));
+  return { items: items, note: notes.join(' · '), total: total, agg: agg };
+}
+
+function drawChart() {
+  const svg = $('chart-svg');
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  $('chart-legend').textContent = '';
+  $('chart-note').textContent = '';
+  const data = chartData();
+  const wrap = $('chart-wrap');
+  const W = Math.max(280, Math.floor(wrap.clientWidth - 28) || 640);
+  if (!data || !data.items.length) {
+    svg.setAttribute('width', W);
+    svg.setAttribute('height', 140);
+    svg.setAttribute('viewBox', '0 0 ' + W + ' 140');
+    svg.appendChild(svgEl('text', { x: W / 2, y: 70, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'tick' },
+      state.filter.trim() ? T('没有匹配的行可以画', 'No matching rows to chart') : T('没有可以画的数据', 'Nothing to chart yet')));
+    return;
+  }
+  $('chart-note').textContent = data.note;
+  svg.setAttribute('aria-label', T('图表', 'Chart'));
+  if (state.chart.type === 'donut') drawDonut(svg, data, W);
+  else if (state.chart.type === 'line') drawLine(svg, data, W);
+  else drawBars(svg, data, W);
+}
+
+function drawBars(svg, data, W) {
+  const items = data.items;
+  let longest = 0;
+  for (const it of items) longest = Math.max(longest, textWidth(it.key, 12));
+  const rowH = 28, padT = 8, padB = 26, valueW = 70;
+  const labelW = Math.min(Math.max(120, W * 0.3), Math.max(40, longest + 8));
+  const plotX = labelW + 10;
+  const plotW = Math.max(40, W - plotX - valueW);
+  const H = padT + items.length * rowH + padB;
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+  let lo = 0, hi = 0;
+  for (const it of items) { if (it.value < lo) lo = it.value; if (it.value > hi) hi = it.value; }
+  if (lo === hi) hi = lo + 1;
+  const x = function (v) { return plotX + (v - lo) / (hi - lo) * plotW; };
+  const zero = x(0);
+  const bottom = padT + items.length * rowH;
+
+  for (const t of niceTicks(lo, hi, Math.max(2, Math.min(5, Math.floor(plotW / 70))))) {
+    const tx = x(t);
+    if (tx < plotX - 1 || tx > plotX + plotW + 1) continue;
+    svg.appendChild(svgEl('line', { x1: tx, y1: padT, x2: tx, y2: bottom, class: 'grid' }));
+    svg.appendChild(svgEl('text', { x: tx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, fmtTick(t)));
+  }
+  svg.appendChild(svgEl('line', { x1: zero, y1: padT, x2: zero, y2: bottom, class: 'axis' }));
+  items.forEach(function (it, i) {
+    const y = padT + i * rowH;
+    svgTitle(svg.appendChild(svgEl('text', { x: labelW, y: y + rowH / 2 + 1, 'text-anchor': 'end', 'dominant-baseline': 'middle', class: 'label' },
+      fitText(it.key, labelW - 6, 12))), it.key);
+    const vx = x(it.value);
+    const x0 = Math.min(zero, vx);
+    const w0 = Math.abs(vx - zero);
+    const rect = svgEl('rect', { x: x0, y: y + 5, width: Math.max(w0, 1), height: rowH - 12, rx: 3, class: 'mark', style: 'fill:' + seriesColor(0) });
+    svgTitle(rect, it.key + ': ' + fmtNum(it.value) + (data.agg !== 'count' ? ' · ' + T(it.count + ' 行', it.count + ' rows') : ''));
+    svg.appendChild(rect);
+    svg.appendChild(svgEl('text', {
+      x: it.value >= 0 ? vx + 5 : vx - 5, y: y + rowH / 2 + 1,
+      'text-anchor': it.value >= 0 ? 'start' : 'end', 'dominant-baseline': 'middle', class: 'value'
+    }, fmtNum(it.value)));
+  });
+}
+
+function drawLine(svg, data, W) {
+  const items = data.items;
+  const H = 280, mL = 56, mR = 20, mT = 18, mB = 44;
+  const plotW = Math.max(60, W - mL - mR), plotH = H - mT - mB;
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+  let lo = Infinity, hi = -Infinity;
+  for (const it of items) { if (it.value < lo) lo = it.value; if (it.value > hi) hi = it.value; }
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08;
+  lo -= pad; hi += pad;
+  if (lo > 0 && lo < (hi - lo) * 0.5) lo = 0; // start at zero when it is close anyway
+  const n = items.length;
+  const inset = n <= 14 ? 26 : 8; // room for the first / last value label
+  const x = function (i) { return n === 1 ? mL + plotW / 2 : mL + inset + (i / (n - 1)) * (plotW - inset * 2); };
+  const y = function (v) { return mT + (hi - v) / (hi - lo) * plotH; };
+
+  for (const t of niceTicks(lo, hi, 4)) {
+    const ty = y(t);
+    if (ty < mT - 1 || ty > mT + plotH + 1) continue;
+    svg.appendChild(svgEl('line', { x1: mL, y1: ty, x2: mL + plotW, y2: ty, class: 'grid' }));
+    svg.appendChild(svgEl('text', { x: mL - 8, y: ty + 4, 'text-anchor': 'end', class: 'tick' }, fmtTick(t)));
+  }
+  svg.appendChild(svgEl('line', { x1: mL, y1: mT + plotH, x2: mL + plotW, y2: mT + plotH, class: 'axis' }));
+
+  const maxLabels = Math.max(2, Math.floor(plotW / 76));
+  const step = Math.max(1, Math.ceil(n / maxLabels));
+  for (let i = 0; i < n; i += step) {
+    svg.appendChild(svgEl('text', { x: x(i), y: H - mB + 20, 'text-anchor': 'middle', class: 'tick' }, fitText(items[i].key, 76, 10.5)));
+  }
+
+  const color = seriesColor(0);
+  if (n > 1) {
+    let d = '';
+    items.forEach(function (it, i) { d += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(it.value).toFixed(1); });
+    const baseY = y(Math.max(lo, Math.min(hi, 0 > lo ? 0 : lo)));
+    svg.appendChild(svgEl('path', { d: d + 'L' + x(n - 1).toFixed(1) + ' ' + baseY.toFixed(1) + 'L' + x(0).toFixed(1) + ' ' + baseY.toFixed(1) + 'Z', class: 'area', style: 'fill:' + color }));
+    svg.appendChild(svgEl('path', { d: d, fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', style: 'stroke:' + color }));
+  }
+  const dots = n <= 120;
+  items.forEach(function (it, i) {
+    const cx = x(i), cy = y(it.value);
+    const dot = svgEl('circle', { cx: cx, cy: cy, r: dots ? 3.4 : 6, class: dots ? 'dot mark' : 'mark', style: dots ? 'fill:' + color : 'fill:transparent' });
+    svgTitle(dot, it.key + ': ' + fmtNum(it.value));
+    svg.appendChild(dot);
+    if (n <= 14) svg.appendChild(svgEl('text', { x: cx, y: cy - 9, 'text-anchor': 'middle', class: 'value' }, fmtNum(it.value)));
+  });
+}
+
+function drawDonut(svg, data, W) {
+  const items = data.items.filter(function (it) { return it.value > 0; });
+  const H = 240;
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  if (!items.length) {
+    svg.appendChild(svgEl('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'tick' },
+      T('环形图需要正数数值', 'The donut needs positive values')));
+    return;
+  }
+  const total = items.reduce(function (a, it) { return a + it.value; }, 0);
+  const cx = W / 2, cy = H / 2, R = 84, sw = 30;
+  const C = 2 * Math.PI * R;
+  const g = svgEl('g', { transform: 'rotate(-90 ' + cx + ' ' + cy + ')' });
+  g.appendChild(svgEl('circle', { cx: cx, cy: cy, r: R, class: 'ring', 'stroke-width': sw }));
+  let acc = 0;
+  const gap = items.length > 1 ? 1.5 : 0;
+  items.forEach(function (it, i) {
+    const len = it.value / total * C;
+    const seg = Math.max(len - gap, 0.5);
+    const el = svgEl('circle', {
+      cx: cx, cy: cy, r: R, fill: 'none', 'stroke-width': sw, class: 'mark',
+      style: 'stroke:' + (it.other ? 'var(--muted-foreground, #999)' : seriesColor(i)),
+      'stroke-dasharray': seg.toFixed(2) + ' ' + (C - seg).toFixed(2),
+      'stroke-dashoffset': (-acc).toFixed(2)
+    });
+    svgTitle(el, it.key + ': ' + fmtNum(it.value) + ' · ' + (it.value / total * 100).toFixed(1) + '%');
+    g.appendChild(el);
+    acc += len;
+  });
+  svg.appendChild(g);
+  svg.appendChild(svgEl('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', class: 'big' }, fmtNum(total)));
+  svg.appendChild(svgEl('text', { x: cx, y: cy + 17, 'text-anchor': 'middle', class: 'cap' }, T('合计', 'Total')));
+
+  const legend = $('chart-legend');
+  items.forEach(function (it, i) {
+    const row = document.createElement('span');
+    row.className = 'lg-item';
+    const sw2 = document.createElement('span');
+    sw2.className = 'lg-sw';
+    sw2.style.background = it.other ? 'var(--muted-foreground, #999)' : seriesColor(i);
+    const name = document.createElement('span');
+    name.className = 'lg-name';
+    name.textContent = it.key;
+    name.title = it.key;
+    const val = document.createElement('span');
+    val.className = 'lg-val';
+    val.textContent = fmtNum(it.value) + ' · ' + (it.value / total * 100).toFixed(1) + '%';
+    row.appendChild(sw2); row.appendChild(name); row.appendChild(val);
+    legend.appendChild(row);
+  });
+}
+
+/* ==========================================================================
+ * Stats tab
+ * ========================================================================== */
+function renderStats() {
+  const wrap = $('stats-wrap');
+  wrap.textContent = '';
+  if (!state.header.length) return;
+  const rows = analysisRows();
+  if (!state.stats) state.stats = CORE.columnStats(state.header, rows, state.numeric);
+  const note = document.createElement('div');
+  note.className = 'stats-note';
+  note.textContent = (state.filter.trim()
+    ? T('基于筛选后的 ' + rows.length + ' 行（共 ' + state.rows.length + ' 行）', 'From ' + rows.length + ' matching rows (of ' + state.rows.length + ')')
+    : T('共 ' + rows.length + ' 行', rows.length + ' rows')) + T(' · 点列名可在表格里按它排序', ' · click a column name to sort the table by it');
+  wrap.appendChild(note);
+  const table = document.createElement('table');
+  table.className = 'stats-table';
+  const thead = document.createElement('thead');
+  const trh = document.createElement('tr');
+  const heads = [
+    [T('列', 'Column')], [T('类型', 'Type')], [T('已填', 'Filled'), 1], [T('空', 'Empty'), 1], [T('唯一', 'Unique'), 1],
+    [T('最小', 'Min'), 1], [T('最大', 'Max'), 1], [T('合计', 'Sum'), 1], [T('平均', 'Mean'), 1], [T('中位', 'Median'), 1], [T('高频值', 'Top values')]
+  ];
+  for (const h of heads) {
+    const th = document.createElement('th');
+    th.textContent = h[0];
+    if (h[1]) th.className = 'num';
+    trh.appendChild(th);
+  }
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  state.stats.forEach(function (s, i) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    name.className = 'name';
+    const a = document.createElement('a');
+    a.href = '#';
+    a.style.color = 'inherit';
+    a.style.textDecoration = 'none';
+    a.textContent = headName(i);
+    a.title = headName(i);
+    a.addEventListener('click', function (ev) { ev.preventDefault(); state.sortCol = -1; setTab('table'); sortBy(i); });
+    name.appendChild(a);
+    tr.appendChild(name);
+    const type = document.createElement('td');
+    const pill = document.createElement('span');
+    pill.className = 'type-pill' + (s.numeric ? ' numeric' : '');
+    pill.textContent = s.numeric ? T('数值', 'number') : T('文本', 'text');
+    type.appendChild(pill);
+    tr.appendChild(type);
+    const filled = document.createElement('td');
+    filled.className = 'num';
+    filled.appendChild(document.createTextNode(String(s.nonEmpty)));
+    const bar = document.createElement('span');
+    bar.className = 'fill-bar';
+    bar.title = rows.length ? (s.nonEmpty / rows.length * 100).toFixed(1) + '%' : '';
+    const bi = document.createElement('i');
+    bi.style.width = (rows.length ? s.nonEmpty / rows.length * 100 : 0) + '%';
+    bar.appendChild(bi);
+    filled.appendChild(bar);
+    tr.appendChild(filled);
+    [s.empty, s.unique].forEach(function (v) {
+      const td = document.createElement('td'); td.className = 'num'; td.textContent = String(v); tr.appendChild(td);
+    });
+    [s.min, s.max, s.sum, s.avg, s.median].forEach(function (v) {
+      const td = document.createElement('td'); td.className = 'num'; td.textContent = s.numeric ? fmtNum(v) : '—'; tr.appendChild(td);
+    });
+    const top = document.createElement('td');
+    top.className = 'top';
+    top.textContent = s.top.map(function (t) { return (t.value.length > 40 ? t.value.slice(0, 40) + '…' : t.value) + ' ×' + t.count; }).join(' · ') || '—';
+    tr.appendChild(top);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+}
+
+/* ==========================================================================
+ * Chrome / tabs / misc actions
+ * ========================================================================== */
+function renderChrome() {
+  document.documentElement.lang = state.zh ? 'zh' : 'en';
+  $('tab-btn-table').textContent = T('数据', 'Data');
+  $('tab-btn-chart').textContent = T('图表', 'Charts');
+  $('tab-btn-stats').textContent = T('统计', 'Stats');
+  $('filter').placeholder = T('搜索…（/）', 'Search… (/)');
+  $('filter').setAttribute('aria-label', T('搜索', 'Search'));
+  $('btn-md').textContent = T('Markdown → 输入框', 'Markdown → composer');
+  $('btn-md').title = T('把当前视图（最多 ' + MD_CAP + ' 行）转成 Markdown 表格填进会话输入框，不会自动发送', 'Put the current view (up to ' + MD_CAP + ' rows) into the chat composer as a Markdown table; nothing is sent');
+  $('btn-cols').innerHTML = '';
+  $('btn-cols').appendChild(document.createTextNode(T('列', 'Columns')));
+  const caret = document.createElement('span'); caret.className = 'caret'; caret.textContent = '▼';
+  $('btn-cols').appendChild(caret);
+  $('btn-cols').title = T('显示 / 隐藏列', 'Show / hide columns') + (canEdit() ? T('，改列名、加删列', ', rename, add or delete') : '');
+  $('btn-more-menu').textContent = '⋯';
+  $('btn-more-menu').title = T('复制 / 导出', 'Copy / export');
+  $('btn-more-menu').setAttribute('aria-label', T('更多', 'More'));
+  $('btn-undo').textContent = T('↶ 撤销', '↶ Undo');
+  $('btn-undo').title = 'Ctrl+Z';
+  $('btn-addrow').textContent = T('＋ 行', '+ Row');
+  $('btn-save').textContent = T('保存', 'Save');
+  $('btn-save').title = 'Ctrl+S';
+  $('btn-saveas').textContent = T('另存副本…', 'Save copy…');
+  $('lbl-type').textContent = T('图表', 'Chart');
+  $('lbl-x').textContent = T('分类', 'Group by');
+  $('lbl-y').textContent = T('数值列', 'of');
+  $('lbl-agg').textContent = T('统计', 'Measure');
+  $('lbl-top').textContent = T('显示', 'Show');
+  const ct = $('chart-type');
+  ct.options[0].textContent = T('横向柱状图', 'Bar chart');
+  ct.options[1].textContent = T('折线图', 'Line chart');
+  ct.options[2].textContent = T('环形图', 'Donut chart');
+  const ag = $('chart-agg');
+  ag.options[0].textContent = T('行数', 'Row count');
+  ag.options[1].textContent = T('求和', 'Sum');
+  ag.options[2].textContent = T('平均', 'Average');
+  ag.options[3].textContent = T('最大', 'Max');
+  ag.options[4].textContent = T('最小', 'Min');
+  if (!state.loading) {
+    $('empty-msg').textContent = T('这个文件是空的', 'This file is empty');
+    $('empty-sub').textContent = canEdit()
+      ? T('可以直接新建一个两列表格开始填。', 'Start a two-column table and fill it in right here.')
+      : T('写入表头行后，这里就会显示表格。', 'Once it has a header row, the table shows up here.');
+    $('btn-newtable').hidden = !canEdit();
+    $('btn-newtable').textContent = T('＋ 新建两列表格', '+ Start a 2-column table');
+  }
+  updateStatus();
+}
+
+function updateChrome() {
+  const meta = state.meta || {};
+  $('fname').textContent = meta.name || '';
+  const fm = $('fmeta');
+  fm.textContent = '';
+  const parts = [
+    T(state.rows.length + ' 行 × ' + state.header.length + ' 列', state.rows.length + ' rows × ' + state.header.length + ' cols'),
+    delimLabel(state.delim) + T('分隔', '-separated'),
+    encLabel(state.encoding) + (state.hadBOM && state.encoding === 'utf-8' ? ' BOM' : '')
+  ];
+  if (state.size) parts.push(fmtSize(state.size));
+  fm.appendChild(document.createTextNode(parts.join(' · ')));
+  const editingChanged = editorChanged();
+  if (canEdit() && (state.dirty || editingChanged)) {
+    const d = document.createElement('span');
+    d.className = 'dirty-dot';
+    d.textContent = T(' · ● 未保存', ' · ● unsaved');
+    fm.appendChild(d);
+  }
+  if (state.mode === 'edit' && state.roReason) {
+    const p = document.createElement('span');
+    p.className = 'ro-pill';
+    p.textContent = T('只读', 'read-only');
+    p.title = state.roReason;
+    fm.appendChild(p);
+  }
+  $('edit-tools').hidden = !canEdit();
+  $('btn-save').disabled = !(state.dirty || editingChanged) || state.saving;
+  $('btn-save').textContent = state.saving ? T('保存中…', 'Saving…') : T('保存', 'Save');
+  $('btn-saveas').disabled = state.saving || !state.header.length;
+  $('btn-addrow').disabled = state.saving || !state.header.length;
+  $('btn-undo').disabled = state.saving || !state.undo.length;
+  $('btn-md').disabled = !state.header.length;
+
+  const empty = state.header.length === 0 && !state.loading;
+  document.body.classList.toggle('is-empty', empty);
+  if (!state.loading) $('empty-state').hidden = !empty;
+}
+
+function setTab(tab) {
+  state.tab = tab;
+  closeMenu();
+  for (const id of ['table', 'chart', 'stats']) {
+    $('pane-' + id).hidden = id !== tab;
+    $('tab-btn-' + id).classList.toggle('active', id === tab);
+    $('tab-btn-' + id).setAttribute('aria-selected', id === tab ? 'true' : 'false');
+  }
+  if (!state.header.length) return;
+  if (tab === 'table') renderTable();
+  else if (tab === 'chart') { rebuildChartControls(); drawChart(); }
+  else renderStats();
+}
+
+function renderAll() {
+  renderChrome();
+  updateChrome();
+  if (state.header.length) setTab(state.tab);
+  else { $('thead').textContent = ''; $('tbody').textContent = ''; }
+}
+
+// fillComposer needs a click: only called from the button's click handler.
+async function markdownToComposer() {
+  if (!state.header.length) { toast(T('没有数据可以转换', 'Nothing to convert')); return; }
+  if (state.editing) commitEdit(true);
+  computeView();
+  const rows = state.viewIdx.slice(0, MD_CAP).map(function (i) { return state.rows[i]; });
+  const md = CORE.markdownTable(state.header, rows, state.vcols, MD_CAP);
+  const cut = state.viewIdx.length > MD_CAP;
+  const head = T('表格 ' + baseName(), 'Table ' + baseName()) + (cut ? T('（前 ' + MD_CAP + ' / ' + state.viewIdx.length + ' 行）', ' (first ' + MD_CAP + ' of ' + state.viewIdx.length + ' rows)') : '') + ':\n\n';
+  try {
+    if (typeof space.ui.fillComposer !== 'function') throw new Error(T('这个版本的 Mira 不支持', 'not supported by this Mira'));
+    await space.ui.fillComposer(head + md + '\n', { mode: 'append' });
+    toast(T('已填入输入框：' + rows.length + ' 行', 'Composer filled: ' + rows.length + ' rows') + (cut ? T('（已截断）', ' (cut)') : ''));
+  } catch (e) {
+    const code = e && e.code;
+    toast(code === 'needs_gesture' ? T('请再点一次按钮', 'Press the button again')
+      : T('填入输入框失败：', 'Could not fill the composer: ') + (e && e.message ? e.message : String(e)));
+  }
+}
+
+function showFatal(err) {
+  setLoading(false);
+  document.body.classList.add('is-empty');
+  $('empty-state').hidden = false;
+  $('empty-msg').textContent = T('打不开这个文件', 'Cannot open this file');
+  $('empty-sub').textContent = (err && err.message) ? err.message : String(err || '');
+  $('btn-newtable').hidden = true;
+}
+
+// The file changed on disk (an agent wrote it, another tab saved it…), or the
+// page came back on screen after missing a change.
+async function checkDisk() {
+  if (state.reading) { state.reloadQueued = true; return; }
+  if (state.saving) { setTimeout(checkDisk, 800); return; }
+  let info;
+  try { info = await space.artifact.info(); } catch (e) { return; }
+  if (!info || !info.hash || info.hash === state.hash) return; // our own save, or nothing new
+  const pending = state.dirty || editorChanged();
+  if (pending) {
+    const acts = [];
+    if (canEdit()) acts.push({ label: T('用我的版本覆盖', 'Overwrite with mine'), fn: function () { performSave({ force: true }); } });
+    if (canEdit()) acts.push({ label: T('另存副本…', 'Save a copy…'), fn: function () { openSaveAs(); } });
+    acts.push(reloadAction(true));
+    showBanner(T('文件在磁盘上被改过了（可能是智能体刚写入）；你还有未保存的改动。', 'The file changed on disk (maybe an agent just wrote it), and you have unsaved edits.'), acts);
+    return;
+  }
+  if (state.editing) cancelEdit();
+  try {
+    await loadFromDisk(true);
+    toast(T('已载入磁盘上的新内容', 'Loaded the new version from disk'));
+  } catch (e) { showFatal(e); }
+}
+
+/* ==========================================================================
+ * Wiring
+ * ========================================================================== */
+function wire() {
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () { setTab(btn.dataset.tab); });
+  });
+  let filterTimer = 0;
+  $('filter').addEventListener('input', function () {
+    clearTimeout(filterTimer);
+    const v = $('filter').value || '';
+    filterTimer = setTimeout(function () { setFilter(v); }, state.rows.length > 20000 ? 160 : 40);
+  });
+  $('filter').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && $('filter').value) { ev.preventDefault(); ev.stopPropagation(); setFilter(''); }
+    else if (ev.key === 'Enter' || ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      clearTimeout(filterTimer);
+      if (state.filter !== $('filter').value) setFilter($('filter').value);
+      if (state.viewIdx.length && state.vcols.length) select(state.viewIdx[0], state.vcols[0]);
+    }
+  });
+  $('thead').addEventListener('click', function (e) {
+    const th = e.target.closest('th.col-head');
+    if (th) sortBy(Number(th.dataset.c));
+  });
+  $('tbody').addEventListener('click', onGridClick);
+  $('tbody').addEventListener('dblclick', onGridDblClick);
+  $('tbody').addEventListener('contextmenu', onGridContext);
+  $('btn-more').addEventListener('click', function () { appendRows(state.shown + PAGE * 5); });
+  $('table-wrap').addEventListener('scroll', function () {
+    closeMenuIfFloating();
+    const w = $('table-wrap');
+    if (w.scrollTop + w.clientHeight > w.scrollHeight - 400 && state.shown < state.viewIdx.length) appendRows(state.shown + PAGE);
+  });
+  $('btn-addrow').addEventListener('click', addRow);
+  $('btn-undo').addEventListener('click', function () { undoRedo(-1); });
+  $('btn-save').addEventListener('click', onSaveClick);
+  $('btn-saveas').addEventListener('click', function () { openSaveAs(); });
+  $('btn-md').addEventListener('click', markdownToComposer);
+  $('btn-newtable').addEventListener('click', newTable);
+  $('btn-cols').addEventListener('click', function (e) { e.stopPropagation(); if (!$('menu').hidden && menuAnchor === 'cols') { closeMenu(); return; } menuAnchor = 'cols'; openColumnsMenu($('btn-cols')); });
+  $('btn-more-menu').addEventListener('click', function (e) { e.stopPropagation(); if (!$('menu').hidden && menuAnchor === 'more') { closeMenu(); return; } menuAnchor = 'more'; openMoreMenu($('btn-more-menu')); });
+
+  $('chart-type').addEventListener('change', function () {
+    state.chart.type = this.value;
+    $('ctl-top').style.display = state.chart.type === 'line' ? 'none' : '';
+    drawChart();
+  });
+  $('chart-x').addEventListener('change', function () { state.chart.x = Number(this.value); drawChart(); });
+  $('chart-y').addEventListener('change', function () { state.chart.y = Number(this.value); drawChart(); });
+  $('chart-agg').addEventListener('change', function () {
+    state.chart.agg = this.value;
+    if (this.value !== 'count' && state.chart.y < 0) {
+      for (let i = 0; i < state.header.length; i++) if (i !== state.chart.x && state.numeric[i]) { state.chart.y = i; break; }
+      if (state.chart.y < 0) state.chart.y = state.chart.x === 0 && state.header.length > 1 ? 1 : 0;
+      $('chart-y').value = String(state.chart.y);
+    }
+    $('ctl-y').style.display = this.value === 'count' ? 'none' : '';
+    drawChart();
+  });
+  $('chart-top').addEventListener('change', function () { state.chart.top = Number(this.value); drawChart(); });
+
+  $('modal-cancel').addEventListener('click', closeModal);
+  $('modal-ok').addEventListener('click', confirmModal);
+  $('modal-input').addEventListener('keydown', function (ev) {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); confirmModal(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeModal(); }
+  });
+  $('modal').addEventListener('mousedown', function (ev) { if (ev.target === $('modal')) closeModal(); });
+
+  document.addEventListener('mousedown', function (e) {
+    if (!$('menu').hidden && !e.target.closest('#menu') && !e.target.closest('#btn-cols') && !e.target.closest('#btn-more-menu')) closeMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && (e.key === 's' || e.key === 'S')) { // keyboard press: writeBegin runs first in performSave
+      e.preventDefault();
+      if (canEdit()) onSaveClick();
+      return;
+    }
+    if (!$('menu').hidden) {
+      if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = Array.from($('menu').querySelectorAll('.mi:not(:disabled)'));
+        if (items.length) {
+          e.preventDefault();
+          let i = items.indexOf(document.activeElement);
+          i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+          items[i].focus();
+        }
+        return;
+      }
+      if (e.target.closest && e.target.closest('#menu')) return;
+    }
+    if (!$('modal').hidden) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (state.tab !== 'table' || !state.header.length) return;
+    if (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
+    onGridKey(e);
+  });
+  window.addEventListener('resize', function () {
+    closeMenu();
+    if (state.tab !== 'chart') return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(drawChart, 120);
+  });
+}
+let resizeTimer = 0;
+let menuAnchor = '';
+function closeMenuIfFloating() { if (!$('menu').hidden && Date.now() - menuOpenedAt > 150) closeMenu(); }
+
+/* ==========================================================================
+ * Boot
+ * ========================================================================== */
+function readLocale() {
+  let loc = '';
+  try { loc = (space.ui.locale && space.ui.locale()) || ''; } catch (e) { loc = ''; }
+  return String(loc || navigator.language || 'en').toLowerCase().indexOf('zh') === 0;
+}
+
+async function init() {
+  state.meta = space.artifact.meta() || {};
+  state.mode = state.meta.mode === 'edit' ? 'edit' : 'view';
+  if (state.mode === 'edit' && typeof space.me === 'function') {
+    try { const me = await space.me(); if (me && me.canWrite === false) state.mode = 'view'; } catch (e) { /* keep meta's word */ }
+  }
+  state.hash = state.meta.hash || '';
+  renderChrome();
+  await loadFromDisk(false);
+  if (state.roReason) showBanner(state.roReason + T('。可以「⋯ › 复制」取用数据。', '. Use ⋯ › Copy to take the data.'), [closeAction()], 'info');
+  if (typeof space.artifact.onChange === 'function') space.artifact.onChange(function () { checkDisk(); });
+  if (typeof space.ui.onSave === 'function') {
+    space.ui.onSave(function () { if (canEdit() && !state.saving) onSaveClick(); });
+  }
+  if (typeof space.ui.onLocale === 'function') {
+    space.ui.onLocale(function () {
+      const zh = readLocale();
+      if (zh === state.zh) return;
+      state.zh = zh;
+      renderAll();
+    });
+  }
+}
+
+function boot() {
+  if (!window.space || !window.space.artifact || !window.space.ui) {
+    document.body.className = '';
+    document.body.textContent = 'CSV Lens runs inside Mira as a plugin page.';
+    return;
+  }
+  state.zh = readLocale();
+  wire();
+  renderChrome();
+  setLoading(true);
+  init().catch(showFatal);
+}
+
+boot();
+</script>
+</body>
+</html>
